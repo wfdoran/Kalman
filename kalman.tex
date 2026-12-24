@@ -1,0 +1,749 @@
+\documentclass[11pt]{article}
+
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage[margin=1in]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{xcolor}
+\usepackage{listings}
+\usepackage{needspace}
+\usepackage[colorlinks=true,linkcolor=blue!60!black,urlcolor=blue!60!black]{hyperref}
+
+\lstset{
+  language=Python,
+  basicstyle=\ttfamily\small,
+  keywordstyle=\color{blue!60!black},
+  commentstyle=\color{green!40!black},
+  stringstyle=\color{red!50!black},
+  columns=fullflexible,
+  frame=single,
+  framerule=0.4pt,
+  rulecolor=\color{gray!60},
+  xleftmargin=1em,
+  xrightmargin=1em,
+}
+
+% Let figures share pages with text more readily.
+\renewcommand{\topfraction}{0.85}
+\renewcommand{\bottomfraction}{0.6}
+\renewcommand{\textfraction}{0.1}
+\renewcommand{\floatpagefraction}{0.8}
+
+% A shaded box for side notes.
+\newcommand{\notebox}[1]{%
+  \begin{center}
+  \colorbox{gray!12}{\begin{minipage}{0.92\textwidth}#1\end{minipage}}
+  \end{center}}
+
+% Notation
+\newcommand{\vect}[1]{\boldsymbol{#1}}
+\newcommand{\x}{\vect{x}}
+\newcommand{\mean}{\vect{\mu}}
+\newcommand{\T}{^{\mathsf{T}}}
+\newcommand{\inv}{^{-1}}
+
+\title{Where Is Our Robot?\\[0.3em]
+       \large Tracking a 2D Position with a Kalman Filter}
+\author{Team 12499//Gear Up}
+\date{\today}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+Our FTC robot drives around a 12-foot by 12-foot field and needs to know
+where it is. Odometry tells us how far we have moved, but its small errors
+add up as we drive. The camera can spot AprilTags on the field walls and work
+out where we are, but each reading is a bit noisy, especially its distance.
+A \emph{Kalman filter} combines the two into a single best guess that is
+better than either one alone, and it keeps track of how much to trust that
+guess. This tutorial builds the filter one piece at a time and draws every
+estimate as an ellipse, so you can see what the math is doing. The figures
+come from the Python program \texttt{plot\_ellipse.py}.
+\end{abstract}
+
+\notebox{%
+\textbf{Math you will need.}
+Vectors and matrices, and how to multiply them. The \textbf{transpose}
+$A\T$, which swaps rows and columns: for a column vector $\vect{v}$, the row
+vector $\vect{v}\T$. The \textbf{inverse} of a $2\times 2$ matrix:
+\[
+  \begin{pmatrix} a & b \\ c & d \end{pmatrix}\inv
+  = \frac{1}{ad - bc}
+    \begin{pmatrix} d & -b \\ -c & a \end{pmatrix}.
+\]
+The \textbf{identity matrix} $I = \bigl(\begin{smallmatrix} 1 & 0 \\ 0 & 1
+\end{smallmatrix}\bigr)$, which acts like the number $1$. And the
+\textbf{average} (mean), \textbf{variance} and \textbf{standard deviation}
+of a set of numbers, which Section~\ref{sec:covariance} reviews. Sections
+marked \emph{optional} contain derivations that you can skip on a first
+reading.}
+
+%======================================================================
+\section{Describing what we know: mean and covariance}
+\label{sec:covariance}
+
+\subsection{One dimension: a guess and a standard deviation}
+
+Suppose we want to know the robot's $x$ coordinate. We never know it exactly,
+so we give two numbers: our best guess $\mu$ (the \textbf{mean}) and a
+\textbf{standard deviation} $\sigma$ that says how far off the guess is likely
+to be. ``$x = 30 \pm 4$ inches'' means $\mu = 30$, $\sigma = 4$.
+
+More precisely, if $e = x - \mu$ is the error of our guess, then the
+\textbf{variance} $\sigma^2$ is the average of $e^2$ (over all the situations
+we might be in), and $\sigma$ is its square root. We picture the possible
+values of $x$ with a bell curve, the \emph{normal} or \emph{Gaussian}
+distribution, centered on $\mu$ with width set by $\sigma$. About $68\%$ of
+the time the true value is within $\sigma$ of the guess, and about $95\%$ of
+the time within $2\sigma$.
+
+\subsection{Two dimensions: the covariance matrix}
+
+For a position $\x = (x, y)\T$ on the field, the best guess is a point
+$\mean = (\mu_x, \mu_y)\T$, and the uncertainty is described by a $2\times 2$
+\textbf{covariance matrix}
+\begin{equation}
+  P =
+  \begin{pmatrix}
+    \sigma_x^2            & \rho\,\sigma_x\sigma_y \\
+    \rho\,\sigma_x\sigma_y & \sigma_y^2
+  \end{pmatrix}.
+  \label{eq:P}
+\end{equation}
+\begin{itemize}
+  \item $\sigma_x$ and $\sigma_y$ are the standard deviations of the errors in
+        $x$ and in $y$, just as in one dimension.
+  \item $\rho$ (the Greek letter rho), a number from $-1$ to $1$, is the
+        \textbf{correlation} between the two errors. If $\rho > 0$, then
+        when our $x$ is too big, our $y$ tends to be too big as well. If
+        $\rho < 0$, one tends to be too big when the other is too small. If
+        $\rho = 0$, knowing one error tells you nothing about the other.
+\end{itemize}
+Where would correlation come from? Imagine the robot drives diagonally, up
+and to the right, and its wheels slip a little. If it went too far, it is too
+far right \emph{and} too far up: the $x$ and $y$ errors go together, so
+$\rho > 0$.
+
+The off-diagonal entry $\rho\,\sigma_x\sigma_y$ is called the
+\textbf{covariance} of $x$ and $y$: it is the average of the product of the
+two errors, $e_x e_y$. The two off-diagonal entries are always equal, so $P$
+is \textbf{symmetric}.
+
+\subsection{The one-standard-deviation ellipse}
+
+In one dimension we draw the uncertainty as an interval
+$\mu \pm \sigma$. In two dimensions we draw an ellipse. The ellipse is the
+set of points $\x$ for which
+\begin{equation}
+  d^2 = (\x-\mean)\T P\inv (\x-\mean) = 1 .
+  \label{eq:mahalanobis}
+\end{equation}
+The number $d$ is the distance from $\x$ to the guess, measured in standard
+deviations and taking the shape of the uncertainty into account. It is called
+the \textbf{Mahalanobis distance}. Every point on the ellipse is ``one
+standard deviation away'', so we call it the \textbf{1$\sigma$ ellipse}. In
+one dimension, $d^2 = (x-\mu)^2/\sigma^2$, and $d = 1$ gives exactly the two
+ends of the interval $\mu \pm \sigma$.
+
+To draw the ellipse we need its size and tilt. For
+$P = \bigl(\begin{smallmatrix} a & b \\ b & c \end{smallmatrix}\bigr)$, the
+lengths of its two half-axes are $\sqrt{\lambda_1}$ and $\sqrt{\lambda_2}$,
+where
+\begin{equation}
+  \lambda_{1,2} = \frac{a+c}{2} \pm \sqrt{\Bigl(\frac{a-c}{2}\Bigr)^2 + b^2},
+  \label{eq:eigenvalues}
+\end{equation}
+and the long axis makes an angle $\theta$ with the $x$ axis, where
+\begin{equation}
+  \tan 2\theta = \frac{2b}{a-c}.
+  \label{eq:tilt}
+\end{equation}
+The numbers $\lambda_1$ and $\lambda_2$ are the \textbf{eigenvalues} of $P$,
+and the directions of the axes are its \textbf{eigenvectors}; the program
+uses the NumPy function \texttt{eigh} to find them. The area of the ellipse
+is $\pi\sqrt{\lambda_1\lambda_2} = \pi\sqrt{\det P}$, where
+$\det P = ac - b^2$ is the determinant. That is a handy single number for
+``how uncertain''.
+
+\subsection{Getting a feel for it}
+
+Figure~\ref{fig:ellipses} shows four estimates. The dashed lines are the
+half-axes.
+\begin{description}
+  \item[Blue,] $P = \bigl(\begin{smallmatrix} 2 & 0 \\ 0 & 2
+    \end{smallmatrix}\bigr)$: the same uncertainty in every direction gives a
+    circle, of radius $\sqrt{2} \approx 1.41$.
+  \item[Orange,] $P = \bigl(\begin{smallmatrix} 4 & 0 \\ 0 & 1
+    \end{smallmatrix}\bigr)$: $\sigma_x = 2$ and $\sigma_y = 1$, with no
+    correlation. The ellipse lines up with the axes and is twice as wide as it
+    is tall: we know $y$ much better than $x$.
+  \item[Green,] $P = \bigl(\begin{smallmatrix} 2 & 1 \\ 1 & 2
+    \end{smallmatrix}\bigr)$: the same $\sigma_x$ and $\sigma_y$ as blue,
+    but now $\rho = 0.5$. By \eqref{eq:eigenvalues} the eigenvalues are $3$
+    and $1$, and by \eqref{eq:tilt} the tilt is $45^\circ$. So the ellipse
+    reaches $\sqrt{3} \approx 1.73$ along the diagonal and only $1$ across
+    it. If the true position is to the right of our guess, it is probably
+    above it too.
+  \item[Red,] $P = \bigl(\begin{smallmatrix} 2 & -1 \\ -1 & 2
+    \end{smallmatrix}\bigr)$: $\rho = -0.5$ tilts the ellipse the other way.
+\end{description}
+Green and red have the same $\sigma_x$ and $\sigma_y$ as blue, but very
+different shapes. The correlation matters, and it will matter again when we
+combine estimates.
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=0.6\textwidth,
+                   trim=39.6bp 46.8bp 50.4bp 64.8bp, clip]{Figure_1.png}
+  \caption{The 1$\sigma$ ellipses of four estimates with different covariance
+    matrices. The legend gives each mean, then $\sigma_x$, $\sigma_y$ and
+    $\rho$.}
+  \label{fig:ellipses}
+\end{figure}
+
+\paragraph{How often is the truth inside the ellipse?}
+Less often than you might think. In one dimension the truth is within
+$1\sigma$ of the guess $68\%$ of the time, but in two dimensions it is inside
+the 1$\sigma$ ellipse only $39\%$ of the time. The chance of being inside
+the $k\sigma$ ellipse is $1 - e^{-k^2/2}$:
+\begin{center}
+  \begin{tabular}{lccc}
+    \toprule
+                              & $1\sigma$ & $2\sigma$ & $3\sigma$ \\
+    \midrule
+    inside the ellipse (2D)   & $39\%$    & $86\%$    & $99\%$    \\
+    inside the interval (1D)  & $68\%$    & $95\%$    & $99.7\%$  \\
+    \bottomrule
+  \end{tabular}
+\end{center}
+To miss in 2D you only have to be off in \emph{one} of two directions, so
+missing is easier. When the true position lands outside the 1$\sigma$
+ellipse, nothing is wrong: it should happen most of the time.
+
+%======================================================================
+\section{Combining two estimates: the update}
+\label{sec:update}
+
+Suppose our current estimate of the robot's position is $\mean_1$ with
+covariance $P_1$, and the camera now reports, from an AprilTag, that the
+robot is at $\mean_2$ with covariance $P_2$. We have two estimates of the
+same thing. What is the best way to combine them into one,
+$(\mean_3, P_3)$?
+
+\subsection{One dimension first}
+
+Suppose odometry says $x = 30 \pm 4$ inches and the camera says
+$x = 34 \pm 2$ inches. We should trust the camera more, since its error is
+smaller, but not ignore odometry. The best combination weights each guess by
+the \emph{other} one's variance:
+\begin{equation}
+  \mu_3 = \frac{\sigma_2^2\,\mu_1 + \sigma_1^2\,\mu_2}{\sigma_1^2 + \sigma_2^2},
+  \qquad
+  \frac{1}{\sigma_3^2} = \frac{1}{\sigma_1^2} + \frac{1}{\sigma_2^2}.
+  \label{eq:update1d}
+\end{equation}
+For our numbers,
+\[
+  \mu_3 = \frac{4 \cdot 30 + 16 \cdot 34}{16 + 4} = 33.2,
+  \qquad
+  \frac{1}{\sigma_3^2} = \frac{1}{16} + \frac{1}{4} = \frac{5}{16},
+  \qquad
+  \sigma_3 = \sqrt{3.2} \approx 1.8 .
+\]
+The answer, $33.2 \pm 1.8$, is closer to the camera's reading, and it is
+more certain than \emph{either} reading alone. Think of $1/\sigma^2$ as the
+amount of \emph{information} in an estimate: combining two estimates adds
+their information.
+
+The same formula can be written in a way that looks like a correction to our
+current guess:
+\begin{equation}
+  k = \frac{\sigma_1^2}{\sigma_1^2 + \sigma_2^2}, \qquad
+  \mu_3 = \mu_1 + k\,(\mu_2 - \mu_1), \qquad
+  \sigma_3^2 = (1-k)\,\sigma_1^2 .
+  \label{eq:gain1d}
+\end{equation}
+The number $k$, between $0$ and $1$, is called the \textbf{gain}. It says
+what fraction of the way to move from our guess toward the new reading.
+Here $k = 16/20 = 0.8$, so we move $80\%$ of the way from $30$ to $34$. A
+perfect sensor ($\sigma_2 = 0$) gives $k = 1$, and we jump straight to the
+reading; a useless one ($\sigma_2$ huge) gives $k \approx 0$, and we ignore
+it.
+
+\subsection{Two dimensions: the Kalman update}
+
+In 2D the formulas look the same, with matrices in place of numbers. The gain
+is now a $2\times 2$ matrix $K$, called the \textbf{Kalman gain}:
+\begin{align}
+  K       &= P_1 \,(P_1 + P_2)\inv
+           && \text{the Kalman gain} \label{eq:K}\\
+  \mean_3 &= \mean_1 + K\,(\mean_2 - \mean_1)
+           && \text{move toward the reading} \label{eq:mean3}\\
+  P_3     &= (I - K)\,P_1
+           && \text{the new, smaller uncertainty} \label{eq:P3}
+\end{align}
+These are \eqref{eq:gain1d} with $\sigma^2$ replaced by $P$ and division
+replaced by multiplying by an inverse. The information form of
+\eqref{eq:update1d} also carries over:
+\begin{equation}
+  P_3\inv = P_1\inv + P_2\inv, \qquad
+  P_3\inv \mean_3 = P_1\inv \mean_1 + P_2\inv \mean_2 .
+  \label{eq:info}
+\end{equation}
+Both forms give the same answer. The Kalman filter uses the gain form
+\eqref{eq:K}--\eqref{eq:P3} because it needs only one matrix inverse instead
+of three.
+
+\subsection{An example}
+
+Figure~\ref{fig:update} shows an update with
+\begin{equation*}
+  \mean_1 = \begin{pmatrix} 2 \\ 2 \end{pmatrix},\;
+  P_1 = \begin{pmatrix} 4 & 1 \\ 1 & 1 \end{pmatrix},
+  \qquad
+  \mean_2 = \begin{pmatrix} 4 \\ 3.5 \end{pmatrix},\;
+  P_2 = \begin{pmatrix} 1 & -0.5 \\ -0.5 & 3 \end{pmatrix}.
+\end{equation*}
+The current estimate (blue) is unsure in $x$; the sensor (orange) is unsure
+in $y$. Working through \eqref{eq:K}--\eqref{eq:P3} gives
+\begin{equation*}
+  K \approx \begin{pmatrix} 0.785 & 0.152 \\ 0.177 & 0.228 \end{pmatrix},
+  \qquad
+  \mean_3 \approx \begin{pmatrix} 3.80 \\ 2.70 \end{pmatrix},
+  \qquad
+  P_3 \approx \begin{pmatrix} 0.709 & 0.063 \\ 0.063 & 0.595 \end{pmatrix}.
+\end{equation*}
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=0.6\textwidth,
+                   trim=39.6bp 63.4bp 50.4bp 80.6bp, clip]{Figure_2.png}
+  \caption{A Kalman update. The current estimate (blue) and the sensor reading
+    (orange) combine into the updated estimate (green), which is smaller than
+    either.}
+  \label{fig:update}
+\end{figure}
+
+Things to notice:
+\begin{itemize}
+  \item The green ellipse is smaller than both of the others. Their areas
+        $\pi\sqrt{\det P}$ are $5.4$ (current), $5.2$ (sensor) and $2.0$
+        (updated). Combining two estimates always helps.
+  \item In each direction, the result leans toward whichever estimate is
+        better in that direction. It lands near the sensor in $x$, where the
+        sensor is good, and moves less far in $y$.
+  \item The correlation matters. Using the 1D formula \eqref{eq:update1d}
+        separately on $x$ and on $y$ would give $(3.60, 2.38)$, not
+        $(3.80, 2.70)$. The current estimate has $\rho = 0.5$: its $x$ and
+        $y$ errors tend to go together. The sensor says $x$ is about $2$
+        bigger than we thought, which hints that our $y$ is too small as
+        well, so $y$ moves up further. The off-diagonal entries of $K$ are
+        how a reading in one direction corrects the other.
+\end{itemize}
+
+\subsection{Where the formulas come from (optional)}
+
+If the two estimates have independent errors, then the probability of each
+possible position, given both estimates, is proportional to the product of
+the two bell curves. A 2D bell curve is
+\[
+  p(\x) \propto \exp\!\Bigl(-\tfrac{1}{2}\,(\x-\mean)\T P\inv (\x-\mean)\Bigr),
+\]
+and multiplying two of these adds their exponents. Multiplying out, the
+exponent of the product is
+\begin{align*}
+  &-\tfrac{1}{2}\Bigl[(\x-\mean_1)\T P_1\inv (\x-\mean_1)
+                   + (\x-\mean_2)\T P_2\inv (\x-\mean_2)\Bigr] \\
+  &\qquad = -\tfrac{1}{2}\Bigl[\x\T (P_1\inv + P_2\inv)\,\x
+                   - 2\,\x\T (P_1\inv\mean_1 + P_2\inv\mean_2)\Bigr]
+    + \text{(terms without $\x$)}.
+\end{align*}
+This has the same form as the exponent of a single bell curve with mean
+$\mean_3$ and covariance $P_3$,
+\[
+  -\tfrac{1}{2}\Bigl[\x\T P_3\inv \x - 2\,\x\T P_3\inv\mean_3\Bigr]
+  + \text{(terms without $\x$)},
+\]
+and matching the two term by term gives \eqref{eq:info}.
+
+To get the gain form, let $S = P_1 + P_2$. You can check that
+$P_1\inv + P_2\inv = P_2\inv S P_1\inv = P_1\inv S P_2\inv$; inverting
+(remember that $(AB)\inv = B\inv A\inv$) gives
+$P_3 = P_1 S\inv P_2 = P_2 S\inv P_1$. With $K = P_1 S\inv$,
+we have $I - K = (S - P_1)S\inv = P_2 S\inv$, so
+$P_3 = P_2 S\inv P_1 = (I-K)P_1$, which is \eqref{eq:P3}. For the mean,
+\[
+  \mean_3 = P_3 P_1\inv \mean_1 + P_3 P_2\inv \mean_2
+          = P_2 S\inv \mean_1 + P_1 S\inv \mean_2
+          = (I-K)\,\mean_1 + K\,\mean_2 ,
+\]
+which is \eqref{eq:mean3}.
+
+%======================================================================
+\section{Driving: the predict step}
+\label{sec:predict}
+
+As the driver drives, odometry (encoders on the drive wheels or on dead
+wheels) reports how far the robot moved: $\vect{u} = (\Delta x, \Delta y)\T$.
+Odometry is good but not perfect. Wheels slip and the robot gets bumped, so
+the actual move is $\vect{u} + \vect{w}$, where the small error $\vect{w}$
+averages zero and has covariance $Q$. The new position is
+\begin{equation}
+  \x' = \x + \vect{u} + \vect{w}.
+\end{equation}
+
+\subsection{The math}
+
+The new best guess is the old guess plus the move odometry reports:
+\begin{equation}
+  \mean' = \mean + \vect{u}.
+  \label{eq:predict_mean}
+\end{equation}
+The new error is the old error plus the move error. These two errors are
+\textbf{independent}: how wrong we were before has nothing to do with how
+much the wheels slip now. And the variances of independent errors add.
+In one dimension, if we were off by $\sigma_1$ and the move is off by
+$\sigma_2$, we are now off by
+\[
+  \sigma = \sqrt{\sigma_1^2 + \sigma_2^2},
+\]
+a bit like the Pythagorean theorem. In two dimensions the covariance
+matrices add the same way:
+\begin{equation}
+  P' = P + Q .
+  \label{eq:predict_cov}
+\end{equation}
+This is the Kalman filter's \textbf{predict} step.
+
+\paragraph{Why do variances add? (optional)}
+With old error $\vect{e}$ and move error $\vect{w}$, the new covariance is
+the average of $(\vect{e}+\vect{w})(\vect{e}+\vect{w})\T$:
+\[
+  P' = \underbrace{\operatorname{avg}(\vect{e}\vect{e}\T)}_{P}
+     + \underbrace{\operatorname{avg}(\vect{e}\vect{w}\T)
+                 + \operatorname{avg}(\vect{w}\vect{e}\T)}_{0}
+     + \underbrace{\operatorname{avg}(\vect{w}\vect{w}\T)}_{Q}.
+\]
+The middle terms average to zero because the errors are independent: a
+positive $\vect{e}$ is equally likely to be paired with a positive or a
+negative $\vect{w}$.
+
+\subsection{Choosing \texorpdfstring{$Q$}{Q}}
+
+$Q$ describes how good our odometry is. Odometry errors grow with the
+distance driven, so a good simple choice is
+\begin{equation}
+  Q = k\,\lVert\vect{u}\rVert\, I ,
+  \label{eq:Q}
+\end{equation}
+where $\lVert\vect{u}\rVert = \sqrt{\Delta x^2 + \Delta y^2}$ is the length of
+the move. The constant $k$ is the variance added per inch driven. To measure
+it, drive a known distance $D$ several times, measure where the robot really
+stops each time, and compute the variance $s^2$ of the stopping points; then
+$k \approx s^2/D$. Wheel slip mostly causes error \emph{along} the direction
+of travel, so a fancier $Q$ could be stretched along $\vect{u}$, but the
+round $Q$ of \eqref{eq:Q} is a fine place to start.
+
+\subsection{A picture}
+
+Figure~\ref{fig:predict} starts from a small, tilted ellipse, like one we
+might have just after a good reading, then moves three times with
+$Q = 0.4\,I$ and no readings. Each move adds $Q$. The ellipse grows, and
+because this $Q$ is round, it also gets rounder: the correlation drops from
+$0.82$ to $0.31$, $0.19$ and $0.14$. As the move errors pile up, they matter
+more than what we knew at the start.
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=0.85\textwidth,
+                   trim=41.8bp 44.6bp 59bp 61.2bp, clip]{Figure_4.png}
+  \caption{The predict step alone: three moves with no sensor readings. Each
+    move adds $Q = 0.4\,I$ to the covariance.}
+  \label{fig:predict}
+\end{figure}
+
+%======================================================================
+\needspace{16\baselineskip}
+\section{Putting it all together}
+\label{sec:together}
+
+The Kalman filter repeats the two steps:
+\begin{center}
+\fbox{\begin{minipage}{0.88\textwidth}
+\begin{enumerate}
+  \setlength{\itemsep}{0.3em}
+  \item[0.] \textbf{Start} with a guess $\mean$ and a covariance $P$ big
+        enough to cover how wrong the guess might be.
+  \item[1.] \textbf{Move} by $\vect{u}$ (predict):
+        $\mean \leftarrow \mean + \vect{u}$,\quad $P \leftarrow P + Q$.
+        The ellipse moves and grows.
+  \item[2.] \textbf{Sense}: when a reading $\vect{z}$ with covariance $R$
+        arrives, update:
+        $K = P(P+R)\inv$,\quad
+        $\mean \leftarrow \mean + K(\vect{z} - \mean)$,\quad
+        $P \leftarrow (I-K)P$.
+        The ellipse moves toward the reading and shrinks.
+  \item[3.] Go back to step 1.
+\end{enumerate}
+\end{minipage}}
+\end{center}
+The steps do not have to alternate. On our robot, odometry updates many times
+per second and AprilTag readings arrive only when a tag is in view, so we
+predict after every odometry update and update whenever a reading arrives.
+
+Figure~\ref{fig:together} shows the filter tracking a simulated robot over
+eight moves. The actual moves have random errors with
+$Q = 0.1\,\lVert\vect{u}\rVert\,I$, and after each move a sensor reads the
+position with covariance
+$R = \bigl(\begin{smallmatrix} 0.3 & 0 \\ 0 & 1 \end{smallmatrix}\bigr)$,
+which is better in $x$ than in $y$. The filter's starting guess is about
+$1$ unit from the truth, with $P = 2I$.
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=0.68\textwidth,
+                   trim=70.6bp 37.4bp 87.8bp 56.2bp, clip]{Figure_3.png}
+  \caption{The full filter on a simple example. Black: the true path, which
+    the filter never sees. Blue: the starting guess. Orange: after each move
+    (predict). Gray: the sensor readings. Green: after each reading
+    (update).}
+  \label{fig:together}
+\end{figure}
+
+Things to notice:
+\begin{itemize}
+  \item The first update pulls the wrong starting guess close to the true
+        path. The large starting $P$ tells the filter not to trust its guess,
+        so the first gain is large, $K \approx
+        \bigl(\begin{smallmatrix} 0.88 & 0 \\ 0 & 0.69
+        \end{smallmatrix}\bigr)$, and the estimate moves most of the way to
+        the reading.
+  \item Every step has the same rhythm: the orange ellipse (after the move)
+        is bigger than the green one before it, and the next green one is
+        smaller again.
+  \item After a few steps the ellipses settle to a steady size, where the
+        uncertainty each move adds balances what each reading removes.
+  \item The green ellipses are taller than they are wide, because the sensor
+        is worse in $y$ than in $x$.
+  \item The true position is not always inside the ellipses, and it should
+        not be: Section~\ref{sec:covariance} says a 1$\sigma$ ellipse holds
+        the truth only $39\%$ of the time. We checked this by running the
+        same example $4000$ times: the true position was inside the green
+        ellipse $39.5\%$ of the time. The filter's ellipses are honest.
+\end{itemize}
+
+%======================================================================
+\section{Our robot: odometry and AprilTags}
+\label{sec:ftc}
+
+Now for the real thing. We measure positions in inches, with the origin at
+the center of the field, so both $x$ and $y$ run from $-72$ to $72$.
+Odometry gives each move $(\Delta x, \Delta y)$, and we choose $Q$ as in
+\eqref{eq:Q}. The new piece is the sensor: what are $\vect{z}$ and $R$ for an
+AprilTag reading?
+
+\subsection{From an AprilTag to a position}
+
+Each AprilTag is at a known spot $\vect{t}$ on the field. When the camera sees
+a tag, it measures
+\begin{itemize}
+  \item the \textbf{range} $r$, the distance from the robot to the tag, and
+  \item the \textbf{bearing} $\varphi$, the direction from the robot to the
+        tag. The camera measures this angle relative to the robot, so we add
+        the robot's heading from the IMU to get the direction on the field.
+\end{itemize}
+The robot must then be a distance $r$ back from the tag along that direction:
+\begin{equation}
+  \vect{z} = \vect{t} - r\begin{pmatrix} \cos\varphi \\ \sin\varphi
+  \end{pmatrix}.
+  \label{eq:tagpos}
+\end{equation}
+
+\subsection{Building \texorpdfstring{$R$}{R}: good bearing, poor range}
+
+The bearing is quite accurate, but the range can be off. The covariance $R$
+should say exactly that:
+\begin{itemize}
+  \item A \textbf{range} error $\sigma_r$ moves $\vect{z}$ \emph{along} the
+        line from the robot to the tag.
+  \item A \textbf{bearing} error $\sigma_\varphi$ (in radians) moves
+        $\vect{z}$ \emph{across} that line. Turning by a small angle
+        $\sigma_\varphi$ at distance $r$ moves a point sideways by about
+        $r\,\sigma_\varphi$ (arc length is radius times angle), so the
+        sideways standard deviation is $\sigma_s = r\,\sigma_\varphi$.
+\end{itemize}
+So the 1$\sigma$ ellipse of a reading points along the line of sight, with
+half-axes $\sigma_r$ along it and $\sigma_s$ across it. In coordinates lined up
+with the line of sight, the covariance would be
+$\bigl(\begin{smallmatrix} \sigma_r^2 & 0 \\ 0 & \sigma_s^2
+\end{smallmatrix}\bigr)$. To turn it to field coordinates we rotate by the
+bearing $\varphi$:
+\begin{equation}
+  R = \mathrm{Rot}(\varphi)
+      \begin{pmatrix} \sigma_r^2 & 0 \\ 0 & \sigma_s^2 \end{pmatrix}
+      \mathrm{Rot}(\varphi)\T,
+  \qquad
+  \mathrm{Rot}(\varphi) = \begin{pmatrix} \cos\varphi & -\sin\varphi \\
+                                          \sin\varphi & \cos\varphi
+                          \end{pmatrix}.
+  \label{eq:Rtag}
+\end{equation}
+Multiplied out, with $c = \cos\varphi$ and $s = \sin\varphi$,
+\begin{equation}
+  R = \begin{pmatrix}
+        \sigma_r^2 c^2 + \sigma_s^2 s^2 & (\sigma_r^2 - \sigma_s^2)\,c\,s \\
+        (\sigma_r^2 - \sigma_s^2)\,c\,s & \sigma_r^2 s^2 + \sigma_s^2 c^2
+      \end{pmatrix}.
+  \label{eq:Rtag_expanded}
+\end{equation}
+Check: if the tag is straight to the right ($\varphi = 0$), then
+$R = \bigl(\begin{smallmatrix} \sigma_r^2 & 0 \\ 0 & \sigma_s^2
+\end{smallmatrix}\bigr)$, so the range error is all in $x$, as it should be.
+
+Both errors grow with distance. The sideways error $\sigma_s = r\sigma_\varphi$
+grows because of the geometry, and camera range errors also tend to grow with
+distance. In our examples we use $\sigma_r = 6\%$ of the range and
+$\sigma_\varphi = 2^\circ$ (the bearing error includes any IMU heading error).
+These are made-up values: measure your own (see
+Section~\ref{sec:tips}). At a range of $60$ inches they give
+$\sigma_r = 3.6$ inches along the line of sight and
+$\sigma_s = 60 \times 0.035 = 2.1$ inches across it.
+
+Figure~\ref{fig:apriltag} shows readings of one tag from five spots on the
+field. The gray dots are $300$ simulated readings from each spot, made by
+adding random range and bearing errors and applying \eqref{eq:tagpos}. The
+blue ellipses are $R$ from \eqref{eq:Rtag}. Each cloud is stretched along its
+line of sight, the far spots have bigger clouds, and the ellipses match the
+clouds well.
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=0.6\textwidth,
+                   trim=24.5bp 28.8bp 48.2bp 47.5bp, clip]{Figure_5.png}
+  \caption{AprilTag readings from five spots on the field. Gray: simulated
+    readings. Blue: the 1$\sigma$ ellipse of $R$. Dotted: the line of sight
+    to the tag.}
+  \label{fig:apriltag}
+\end{figure}
+
+\subsection{A drive around the field}
+
+Figure~\ref{fig:ftc} puts it all together. The simulated robot drives a loop
+in $6$-inch moves. Every fifth move, the camera reads the nearest AprilTag
+(if it is within $100$ inches), and the filter updates. To make the test
+realistic, the simulated odometry has the kinds of errors real odometry has:
+\begin{itemize}
+  \item the wheels read $3\%$ short,
+  \item the heading drifts by $0.15^\circ$ per move,
+  \item there is a little random error on top, and
+  \item partway along the bottom edge another robot shoves ours $10$ inches
+        sideways. Odometry never notices.
+\end{itemize}
+The filter knows none of this: it simply uses $Q = 0.15\,\lVert\vect{u}\rVert
+\, I$. For comparison, the dashed red line shows where odometry alone thinks
+the robot is.
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=0.68\textwidth,
+                   trim=24.5bp 28.8bp 48.2bp 47.5bp, clip]{Figure_6.png}
+  \caption{A simulated drive. Black: the true path. Dashed red: odometry
+    alone. Blue line: the Kalman estimate. Orange and green ellipses: the
+    estimate just before and just after each AprilTag reading (gray dot,
+    with a dotted line to its tag).}
+  \label{fig:ftc}
+\end{figure}
+
+Things to notice:
+\begin{itemize}
+  \item \textbf{Odometry alone drifts and never recovers.} After the bump it
+        is $10$ inches off, and the systematic errors keep adding up.
+  \item \textbf{The Kalman filter recovers.} The next AprilTag reading after
+        the bump pulls the estimate back to the true path.
+  \item On average over this drive the Kalman estimate was $4.0$ inches from
+        the truth and odometry alone was $9.2$ inches off. Over $50$
+        simulated drives with different random errors, the averages were
+        $4.0$ and $9.0$ inches.
+  \item Between readings, the Kalman estimate drifts just like odometry,
+        since predicting uses the same odometry. The orange ellipses show its
+        uncertainty growing until the next reading shrinks it.
+  \item Real odometry errors are partly systematic (always in the same
+        direction), while the filter assumes random errors. That is fine as
+        long as readings come often enough to catch the drift. Choose $Q$ a
+        little larger than the random error alone, to allow for it.
+\end{itemize}
+
+\subsection{Practical tips}
+\label{sec:tips}
+
+\begin{itemize}
+  \item \textbf{Measure your errors.} Put the robot at several known spots at
+        different distances from a tag, record many readings at each, and
+        compute the standard deviations of range and bearing. Do the same
+        for odometry (Section~\ref{sec:predict}). The filter is only as good
+        as its $Q$ and $R$.
+  \item \textbf{Keep units consistent.} Use inches everywhere, and radians
+        for $\sigma_\varphi$ in $\sigma_s = r\sigma_\varphi$.
+  \item \textbf{Throw out bad readings.} A misread tag can be way off.
+        Before updating, compute how surprising the reading is:
+        \[
+          d^2 = (\vect{z}-\mean)\T (P + R)\inv (\vect{z}-\mean).
+        \]
+        If the filter is right, $d^2$ is larger than $9.2$ only $1\%$ of the
+        time, so a reading with $d^2 > 9.2$ is probably bad: skip it.
+  \item \textbf{Several tags at once.} If the camera sees several tags in one
+        frame, do one update per tag. If your software combines a cluster of
+        tags into one position, use that position with a smaller $R$.
+  \item \textbf{Camera delay.} A camera frame may be a little old by the
+        time it is processed. If the robot moves fast, the reading describes
+        where the robot \emph{was}. Slowing down, or reading tags while
+        stopped, helps.
+\end{itemize}
+
+\needspace{24\baselineskip}
+\subsection*{The code}
+
+The filter itself is only a few lines of Python (from
+\texttt{plot\_ellipse.py}, comments shortened):
+\begin{lstlisting}
+import numpy as np
+
+def kalman_predict(mean, cov, delta, Q):
+    """Move by delta; Q is the covariance of the error in the move."""
+    return mean + delta, cov + Q
+
+def kalman_update(mean1, cov1, mean2, cov2):
+    """Combine the current estimate with a sensor reading."""
+    S = cov1 + cov2
+    K = np.linalg.solve(S, cov1).T      # = cov1 S^-1
+    mean3 = mean1 + K @ (mean2 - mean1)
+    cov3 = (np.eye(2) - K) @ cov1
+    cov3 = (cov3 + cov3.T) / 2          # remove round-off asymmetry
+    return mean3, cov3
+
+def apriltag_cov(r, phi, sigma_range, sigma_bearing):
+    """R for a reading at range r and field bearing phi (radians)."""
+    c, s = np.cos(phi), np.sin(phi)
+    rot = np.array([[c, -s], [s, c]])
+    return rot @ np.diag([sigma_range**2, (r * sigma_bearing)**2]) @ rot.T
+\end{lstlisting}
+
+\subsection*{Going further}
+\begin{itemize}
+  \item \textbf{Track the heading too.} We assumed the IMU gives the heading
+        exactly. A filter can estimate $(x, y, \theta)$ together; because
+        heading enters through sines and cosines, this needs the
+        \emph{extended} Kalman filter, which applies the same two steps to a
+        straight-line approximation.
+  \item \textbf{Track velocity.} Putting $(v_x, v_y)$ in the state lets the
+        filter estimate speed as well as position, which helps with camera
+        delay.
+  \item \textbf{Use range and bearing directly.} Instead of turning each
+        reading into a position with \eqref{eq:tagpos}, the extended Kalman
+        filter can use $r$ and $\varphi$ as they are.
+\end{itemize}
+
+\end{document}
