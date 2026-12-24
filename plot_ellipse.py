@@ -22,6 +22,10 @@ shift it to m:   p(t) = m + V diag(sqrt(lam)) [cos t, sin t]^T
 import numpy as np
 import matplotlib.pyplot as plt
 
+# Random number generator for the sample points. Seeded so every run gives
+# the same picture; each call to show_estimate draws fresh samples from it.
+RNG = np.random.default_rng(0)
+
 
 def ellipse_points(mean, cov, n_std=1.0, n_points=200):
     """Return a (2, n_points) array of points on the n_std ellipse."""
@@ -59,39 +63,53 @@ def plot_ellipse(ax, mean, cov, n_std=1.0, show_axes=True, **kwargs):
     return line
 
 
-def show_estimate(mean, cov, DrawXs=True, Color="C0"):
-    """Show a 2D estimate (mean, cov) in its own window: its 1-sigma ellipse,
+def show_estimate(ax, mean, cov, DrawXs=True, Color="C0", n_samples=1000):
+    """Draw a 2D estimate (mean, cov) on the axes ax: its 1-sigma ellipse,
     an X at the best guess, and (if DrawXs) gray random samples from it.
-    Color sets the color of the ellipse. Press any key to close the window."""
+    Color sets the color of the ellipse and its X. Call it several times
+    with the same ax to put several estimates on one plot."""
     mean = np.asarray(mean, dtype=float)
     cov = np.asarray(cov, dtype=float)
 
     sx, sy = np.sqrt(cov[0, 0]), np.sqrt(cov[1, 1])
     rho = cov[0, 1] / (sx * sy)
 
-    fig, ax = plt.subplots(figsize=(7, 7))
-
     # Random samples from the distribution, to show what the ellipse means.
     # In 2D only about 39% of samples fall inside the 1-sigma ellipse
     # (1 - exp(-1/2)), unlike the familiar 68% in 1D.
     if DrawXs:
-        rng = np.random.default_rng(0)
-        samples = rng.multivariate_normal(mean, cov, size=1000)
+        samples = RNG.multivariate_normal(mean, cov, size=n_samples)
         d = samples - mean
         mahal2 = np.einsum("ij,jk,ik->i", d, np.linalg.inv(cov), d)
         inside = np.mean(mahal2 <= 1.0)
         ax.scatter(samples[:, 0], samples[:, 1], s=4, color="gray", alpha=0.4,
-                   label=f"1000 samples ({inside:.0%} inside ellipse)")
+                   label=f"{n_samples} samples ({inside:.0%} inside ellipse)")
 
+    # One legend entry per estimate, describing it.
     plot_ellipse(ax, mean, cov, n_std=1.0, color=Color, linewidth=2,
-                 label="1-sigma ellipse")
-    ax.plot(*mean, "x", color="C3", markersize=10, markeredgewidth=2,
-            label=f"best guess ({mean[0]:g}, {mean[1]:g})")
+                 label=f"({mean[0]:g}, {mean[1]:g}):  "
+                       f"σx={sx:.2f}, σy={sy:.2f}, ρ={rho:.2f}")
+    ax.plot(*mean, "x", color=Color, markersize=10, markeredgewidth=2)
 
-    ax.set_title(f"σx = {sx:.2f},  σy = {sy:.2f},  ρ = {rho:.2f}")
+
+def main():
+    mean = np.array([2.0, 1.0])
+    cov1 = np.array([[2.0, 0.0], [0.0, 2.0]])
+    cov2 = np.array([[4.0, 0.0], [0.0, 1.0]])
+    cov3 = np.array([[2.0, 1.0], [1.0, 2.0]])
+    cov4 = np.array([[2.0, -1.0], [-1.0, 2.0]])
+
+    fig, ax = plt.subplots(figsize=(8, 8))
+
+    show_estimate(ax, mean, cov1, DrawXs=False, Color="C0")
+    show_estimate(ax, mean, cov2, DrawXs=False, Color="C1")
+    show_estimate(ax, mean, cov3, DrawXs=False, Color="C2")
+    show_estimate(ax, mean, cov4, DrawXs=False, Color="C3")
+
+    ax.set_title("1-sigma ellipses")
     ax.set_xlabel("x")
     ax.set_ylabel("y")
-    ax.set_aspect("equal")      # essential: otherwise the ellipse is distorted
+    ax.set_aspect("equal")      # essential: otherwise the ellipses are distorted
     ax.grid(True, alpha=0.3)
     ax.legend(loc="upper left")
 
@@ -107,18 +125,5 @@ def show_estimate(mean, cov, DrawXs=True, Color="C0"):
     plt.show()
 
 
-def main():
-    mean = np.array([2.0, 1.0])
-    cov1 = np.array([[2.0, 0.0], [0.0, 2.0]])
-    cov2 = np.array([[4.0, 0.0], [0.0, 1.0]])
-    cov3 = np.array([[2.0, 1.0], [1.0, 2.0]])
-    cov4 = np.array([[2.0, -1.0], [-1.0, 2.0]])
-    
-    
-    show_estimate(mean, cov1, DrawXs = False)
-    show_estimate(mean, cov2, DrawXs = False)
-    show_estimate(mean, cov3, DrawXs = False)
-    show_estimate(mean, cov4, DrawXs = False)
-    
 if __name__ == "__main__":
     main()
