@@ -46,7 +46,7 @@
 
 \title{Where Is Our Robot?\\[0.3em]
        \large Tracking a 2D Position with a Kalman Filter}
-\author{Team 12499//Gear Up}
+\author{Team 12499\\Gear Up}
 \date{\today}
 
 \begin{document}
@@ -65,20 +65,62 @@ come from the Python program \texttt{plot\_ellipse.py}.
 \end{abstract}
 
 \section{Math you will need}
-Vectors and $2\times 2$ matrices, and how to multiply them. The \textbf{transpose}
-$A\T$, which swaps rows and columns: for a column vector $\vect{v}$, the row
-vector $\vect{v}\T$. The \textbf{inverse} of a $2\times 2$ matrix:
+
+Vectors and $2\times 2$ matrices.  To multiply two matrices:
+\[ \begin{pmatrix} a & b \\ c & d \end{pmatrix}
+\begin{pmatrix} e & f \\ g & h \end{pmatrix} =
+\begin{pmatrix} ae + bg & af + bh \\ ce + dg & cf + dh\end{pmatrix}.
+  \]
+The \textbf{identity matrix}
+\[
+I = \begin{pmatrix} 1 & 0 \\ 0 & 1 \end{pmatrix}
+\]
+acts like the number 1.  The \textbf{transpose} of a $2\times 2$ matrix:
+\[ \begin{pmatrix} a & b \\ c & d \end{pmatrix}\T =
+\begin{pmatrix} a & c \\ b & d \end{pmatrix}.
+\]
+The \textbf{inverse} of a $2\times 2$ matrix, which exists only when $ad - bc \neq 0$:
 \[
   \begin{pmatrix} a & b \\ c & d \end{pmatrix}\inv
   = \frac{1}{ad - bc}
     \begin{pmatrix} d & -b \\ -c & a \end{pmatrix}.
+    \]
+
+We usually view our vectors as column vectors with two entries.
+Matrix-vector multiplication:
+       \[ \begin{pmatrix} a & b \\ c & d \end{pmatrix}
+   \begin{pmatrix} x \\ y \end{pmatrix}
+   = \begin{pmatrix} a x + b y \\ c x + d y \end{pmatrix},
+   \]
+and 
+\[ \begin{pmatrix} x \\ y \end{pmatrix}\T
+   \begin{pmatrix} a & b \\ c & d \end{pmatrix}
+   = \begin{pmatrix} x & y \end{pmatrix}
+   \begin{pmatrix} a & b \\ c & d \end{pmatrix}
+   = \begin{pmatrix} xa + yc & xb + yd \end{pmatrix}
+   = \begin{pmatrix} xa + yc \\ xb + yd \end{pmatrix}\T.
+   \]
+
+   
+We will use some basic statistics.  Given $n$ values $\{x_1, \dots, x_n\}$,
+the \textbf{average} (mean) is
+\[
+\mu = \frac{1}{n} \sum_{i=1}^n x_i.
 \]
-The \textbf{identity matrix} $I = \bigl(\begin{smallmatrix} 1 & 0 \\ 0 & 1
-\end{smallmatrix}\bigr)$, which acts like the number $1$. Basic statistics:
-\textbf{average} (mean), \textbf{variance} and \textbf{standard deviation}
-of a set of numbers, which Section~\ref{sec:covariance} reviews. Sections
-marked \emph{optional} contain derivations that you can skip on a first
-reading.
+The \textbf{variance} is
+\[
+\textrm{var} = \frac{1}{n} \sum_{i=1}^n (x_i - \mu)^2.
+\]
+The \textbf{standard deviation}
+\[
+\sigma = \sqrt{\textrm{var}}
+\]
+is the square root of the variance. Section~\ref{sec:covariance} reviews
+these values.
+
+
+Sections marked \emph{optional} contain derivations that you can skip
+on a first reading.
 
 %======================================================================
 \section{Describing what we know: mean and covariance}
