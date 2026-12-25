@@ -555,9 +555,9 @@ Things to notice:
 \label{sec:ftc}
 
 Now for the real thing. We measure positions in inches, with the origin at
-the center of the field, so both $x$ and $y$ run from $-72$ to $72$.
+the center of the field, so both $x$ and $y$ range from $-72$ to $72$.
 Odometry gives each move $(\Delta x, \Delta y)$, and we choose $Q$ as in
-\eqref{eq:Q}. The new piece is the sensor: what are $\vect{z}$ and $R$ for an
+\eqref{eq:Q}. The new piece is the sensor: what are $\mean_2$ and $P_2$ for an
 AprilTag reading?
 
 \subsection{From an AprilTag to a position}
@@ -572,20 +572,20 @@ a tag, it measures
 \end{itemize}
 The robot must then be a distance $r$ back from the tag along that direction:
 \begin{equation}
-  \vect{z} = \vect{t} - r\begin{pmatrix} \cos\varphi \\ \sin\varphi
+  \mean_2 = \vect{t} - r\begin{pmatrix} \cos\varphi \\ \sin\varphi
   \end{pmatrix}.
   \label{eq:tagpos}
 \end{equation}
 
-\subsection{Building \texorpdfstring{$R$}{R}: good bearing, poor range}
+\subsection{Building $P_2$: good bearing, poor range}
 
 The bearing is quite accurate, but the range can be off. The covariance $R$
 should say exactly that:
 \begin{itemize}
-  \item A \textbf{range} error $\sigma_r$ moves $\vect{z}$ \emph{along} the
+  \item A \textbf{range} error $\sigma_r$ moves $\mean_2$ \emph{along} the
         line from the robot to the tag.
   \item A \textbf{bearing} error $\sigma_\varphi$ (in radians) moves
-        $\vect{z}$ \emph{across} that line. Turning by a small angle
+        $mean_2$ \emph{across} that line. Turning by a small angle
         $\sigma_\varphi$ at distance $r$ moves a point sideways by about
         $r\,\sigma_\varphi$ (arc length is radius times angle), so the
         sideways standard deviation is $\sigma_s = r\,\sigma_\varphi$.
@@ -597,7 +597,7 @@ $\bigl(\begin{smallmatrix} \sigma_r^2 & 0 \\ 0 & \sigma_s^2
 \end{smallmatrix}\bigr)$. To turn it to field coordinates we rotate by the
 bearing $\varphi$:
 \begin{equation}
-  R = \mathrm{Rot}(\varphi)
+  P_2 = \mathrm{Rot}(\varphi)
       \begin{pmatrix} \sigma_r^2 & 0 \\ 0 & \sigma_s^2 \end{pmatrix}
       \mathrm{Rot}(\varphi)\T,
   \qquad
@@ -639,7 +639,7 @@ clouds well.
   \includegraphics[width=0.6\textwidth,
                    trim=24.5bp 28.8bp 48.2bp 47.5bp, clip]{Figure_5.png}
   \caption{AprilTag readings from five spots on the field. Gray: simulated
-    readings. Blue: the 1$\sigma$ ellipse of $R$. Dotted: the line of sight
+    readings. Blue: the 1$\sigma$ ellipse of $P_2$. Dotted: the line of sight
     to the tag.}
   \label{fig:apriltag}
 \end{figure}
@@ -655,7 +655,7 @@ realistic, the simulated odometry has the kinds of errors real odometry has:
   \item the heading drifts by $0.15^\circ$ per move,
   \item there is a little random error on top, and
   \item partway along the bottom edge another robot shoves ours $10$ inches
-        sideways. Odometry never notices.
+        sideways which the odometry does not notice.
 \end{itemize}
 The filter knows none of this: it simply uses $Q = 0.15\,\lVert\vect{u}\rVert
 \, I$. For comparison, the dashed red line shows where odometry alone thinks
@@ -699,19 +699,21 @@ Things to notice:
         different distances from a tag, record many readings at each, and
         compute the standard deviations of range and bearing. Do the same
         for odometry (Section~\ref{sec:predict}). The filter is only as good
-        as its $Q$ and $R$.
+        as its $Q$ and $P_2$.
   \item \textbf{Keep units consistent.} Use inches everywhere, and radians
         for $\sigma_\varphi$ in $\sigma_s = r\sigma_\varphi$.
   \item \textbf{Throw out bad readings.} A misread tag can be way off.
         Before updating, compute how surprising the reading is:
         \[
-          d^2 = (\vect{z}-\mean)\T (P + R)\inv (\vect{z}-\mean).
+          d^2 = (\vect{z}-\mean)\T (P + P_2)\inv (\vect{z}-\mean).
         \]
         If the filter is right, $d^2$ is larger than $9.2$ only $1\%$ of the
         time, so a reading with $d^2 > 9.2$ is probably bad: skip it.
+      \item \textbf{Throw out repeated readings.} Each update from an AprilTag read
+        needs to be independent.   
   \item \textbf{Several tags at once.} If the camera sees several tags in one
         frame, do one update per tag. If your software combines a cluster of
-        tags into one position, use that position with a smaller $R$.
+        tags into one position, use that position with a smaller $P_2$.
   \item \textbf{Camera delay.} A camera frame may be a little old by the
         time it is processed. If the robot moves fast, the reading describes
         where the robot \emph{was}. Slowing down, or reading tags while
@@ -721,8 +723,7 @@ Things to notice:
 \needspace{24\baselineskip}
 \subsection*{The code}
 
-The filter itself is only a few lines of Python (from
-\texttt{plot\_ellipse.py}, comments shortened):
+The filter itself is only a few lines of Python:
 \begin{lstlisting}
 import numpy as np
 
