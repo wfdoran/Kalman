@@ -64,7 +64,7 @@ estimate as an ellipse, so you can see what the math is doing. The figures
 come from the Python program \texttt{plot\_ellipse.py}.
 \end{abstract}
 
-\section{Math you will need.}
+\section{Math you will need}
 Vectors and $2\times 2$ matrices, and how to multiply them. The \textbf{transpose}
 $A\T$, which swaps rows and columns: for a column vector $\vect{v}$, the row
 vector $\vect{v}\T$. The \textbf{inverse} of a $2\times 2$ matrix:
@@ -295,6 +295,7 @@ replaced by multiplying by an inverse. The information form of
 Both forms give the same answer. The Kalman filter uses the gain form
 \eqref{eq:K}--\eqref{eq:P3} because it needs only one matrix inverse instead
 of three.
+Appendix~\ref{app:bayes} explains where these formulas come from.
 
 \subsection{An example}
 
@@ -342,44 +343,6 @@ Things to notice:
         well, so $y$ moves up further. The off-diagonal entries of $K$ are
         how a reading in one direction corrects the other.
 \end{itemize}
-
-\subsection{Where the formulas come from (optional)}
-
-If the two estimates have independent errors, then the probability of each
-possible position, given both estimates, is proportional to the product of
-the two bell curves. A 2D bell curve is
-\[
-  p(\x) \propto \exp\!\Bigl(-\tfrac{1}{2}\,(\x-\mean)\T P\inv (\x-\mean)\Bigr),
-\]
-and multiplying two of these adds their exponents. Multiplying out, the
-exponent of the product is
-\begin{align*}
-  &-\tfrac{1}{2}\Bigl[(\x-\mean_1)\T P_1\inv (\x-\mean_1)
-                   + (\x-\mean_2)\T P_2\inv (\x-\mean_2)\Bigr] \\
-  &\qquad = -\tfrac{1}{2}\Bigl[\x\T (P_1\inv + P_2\inv)\,\x
-                   - 2\,\x\T (P_1\inv\mean_1 + P_2\inv\mean_2)\Bigr]
-    + \text{(terms without $\x$)}.
-\end{align*}
-This has the same form as the exponent of a single bell curve with mean
-$\mean_3$ and covariance $P_3$,
-\[
-  -\tfrac{1}{2}\Bigl[\x\T P_3\inv \x - 2\,\x\T P_3\inv\mean_3\Bigr]
-  + \text{(terms without $\x$)},
-\]
-and matching the two term by term gives \eqref{eq:info}.
-
-To get the gain form, let $S = P_1 + P_2$. You can check that
-$P_1\inv + P_2\inv = P_2\inv S P_1\inv = P_1\inv S P_2\inv$; inverting
-(remember that $(AB)\inv = B\inv A\inv$) gives
-$P_3 = P_1 S\inv P_2 = P_2 S\inv P_1$. With $K = P_1 S\inv$,
-we have $I - K = (S - P_1)S\inv = P_2 S\inv$, so
-$P_3 = P_2 S\inv P_1 = (I-K)P_1$, which is \eqref{eq:P3}. For the mean,
-\[
-  \mean_3 = P_3 P_1\inv \mean_1 + P_3 P_2\inv \mean_2
-          = P_2 S\inv \mean_1 + P_1 S\inv \mean_2
-          = (I-K)\,\mean_1 + K\,\mean_2 ,
-\]
-which is \eqref{eq:mean3}.
 
 %======================================================================
 \section{Driving: the predict step}
@@ -744,5 +707,236 @@ def apriltag_cov(r, phi, sigma_range, sigma_bearing):
         reading into a position with \eqref{eq:tagpos}, the extended Kalman
         filter can use $r$ and $\varphi$ as they are.
 \end{itemize}
+
+%======================================================================
+\appendix
+\section{Where the update formulas come from}
+\label{app:bayes}
+
+This appendix explains \emph{why} the update formulas of
+Section~\ref{sec:update} are the right way to combine two estimates. You do
+not need it to build the filter. The idea underneath is \textbf{Bayes'
+rule}: to take new information into account, multiply what you believed
+before by how well each possibility explains the new information, then
+rescale so the probabilities add up to $1$. The Kalman update is Bayes' rule
+applied to bell curves.
+
+\subsection{Bayes' rule: multiply, then normalize}
+\label{app:discrete}
+
+Start with a version without bell curves. An FTC field is six tiles wide.
+Suppose we only want to know which column of tiles the robot is in. From
+odometry, our current belief is a list of probabilities, one per column,
+adding up to $1$. This is called the \textbf{prior}.
+
+Then the camera reports ``column 5.'' The camera is not perfect: by
+testing it, we have found how often it reports ``column 5'' when the robot
+is really in each column. This list is called the \textbf{likelihood}. Its
+numbers do \emph{not} need to add up to $1$, since each one comes from a
+different situation.
+
+\begin{center}
+\begin{tabular}{lcccccc}
+  \toprule
+  Column                                   & 1 & 2   & 3    & 4    & 5    & 6    \\
+  \midrule
+  Prior (odometry)                         & 0 & 0.1 & 0.2  & 0.4  & 0.2  & 0.1  \\
+  Likelihood of ``column 5''              & 0 & 0   & 0.1  & 0.3  & 0.8  & 0.4  \\
+  Prior $\times$ likelihood                & 0 & 0   & 0.02 & 0.12 & 0.16 & 0.04 \\
+  Divided by $0.34$ (the \textbf{posterior}) & 0 & 0   & 0.06 & 0.35 & 0.47 & 0.12 \\
+  \bottomrule
+\end{tabular}
+\end{center}
+
+\begin{enumerate}
+  \item \textbf{Multiply.} For each column, multiply the prior by the
+        likelihood. A column scores high only if it was believable before
+        \emph{and} it explains the reading well. Column~4 was the favorite,
+        but the camera rarely says ``5'' when the robot is in column~4, so
+        it loses ground to column~5.
+  \item \textbf{Normalize.} The products add up to $0.34$, not $1$, so
+        they are not yet probabilities. Divide each one by their sum. The
+        result is the \textbf{posterior}: our new belief.
+\end{enumerate}
+Notice that the posterior is more concentrated than the prior (its largest
+entry is $0.47$ instead of $0.4$) and has shifted toward what the camera
+said. This is the same behavior we saw in the Kalman update.
+
+In symbols, with $x$ the true position and $z$ the reading, Bayes' rule
+says
+\begin{equation}
+  p(x \mid z) = \frac{p(z \mid x)\; p(x)}{p(z)} .
+  \label{eq:bayes}
+\end{equation}
+Read $p(x \mid z)$ as ``the probability of $x$, given that we saw $z$.''
+Then $p(x)$ is the prior, $p(z \mid x)$ is the likelihood, and
+$p(x \mid z)$ is the posterior. The bottom, $p(z)$, is the sum we divided
+by. It is the overall probability of getting the reading $z$ at all, and it
+is the same for every $x$. We often write
+\[
+  p(x \mid z) \propto p(z \mid x)\; p(x),
+\]
+where $\propto$ means ``is proportional to'': equal, up to a number that
+does not depend on $x$. That number can always be found at the end, because
+the probabilities have to add up to $1$.
+
+\subsection{Bell curves: the one-dimensional update}
+\label{app:bayes1d}
+
+Now let the position be any number, not just a column. Instead of a list of
+probabilities we have a curve, and instead of adding up to $1$, the area
+under the curve is $1$. The bell curve with mean $\mu$ and standard
+deviation $\sigma$ is
+\[
+  p(x) = \frac{1}{\sqrt{2\pi\sigma^2}}
+         \exp\!\Bigl(-\frac{(x-\mu)^2}{2\sigma^2}\Bigr),
+\]
+where $\exp(a)$ means $e^a$. The number in front is only there to make the
+area $1$; the shape comes from the exponent.
+
+Odometry gives the prior, a bell curve with mean $\mu_1$ and standard
+deviation $\sigma_1$. The camera reads $z = \mu_2$, and its error is a bell
+curve with standard deviation $\sigma_2$. So the likelihood of that
+reading, if the robot is really at $x$, is
+\[
+  p(z \mid x) \propto \exp\!\Bigl(-\frac{(\mu_2-x)^2}{2\sigma_2^2}\Bigr).
+\]
+Since $(\mu_2 - x)^2 = (x - \mu_2)^2$, as a curve in $x$ this is a bell
+curve centered on the reading. That is why, in the main text, we could
+treat the sensor reading as a second estimate $(\mu_2, \sigma_2)$.
+
+\paragraph{Multiply.} Multiplying two exponentials adds their exponents,
+so the exponent of the product is
+\[
+  -\frac{(x-\mu_1)^2}{2\sigma_1^2} - \frac{(x-\mu_2)^2}{2\sigma_2^2}
+  = -\frac{1}{2}\Bigl[
+      \Bigl(\frac{1}{\sigma_1^2} + \frac{1}{\sigma_2^2}\Bigr) x^2
+      - 2\Bigl(\frac{\mu_1}{\sigma_1^2} + \frac{\mu_2}{\sigma_2^2}\Bigr) x
+    \Bigr]
+  + \text{(terms without $x$)}.
+\]
+A single bell curve with mean $\mu_3$ and standard deviation $\sigma_3$ has
+exponent
+\[
+  -\frac{(x-\mu_3)^2}{2\sigma_3^2}
+  = -\frac{1}{2}\Bigl[\frac{1}{\sigma_3^2}\,x^2
+      - 2\,\frac{\mu_3}{\sigma_3^2}\,x\Bigr]
+  + \text{(terms without $x$)}.
+\]
+These match if
+\[
+  \frac{1}{\sigma_3^2} = \frac{1}{\sigma_1^2} + \frac{1}{\sigma_2^2},
+  \qquad
+  \frac{\mu_3}{\sigma_3^2} = \frac{\mu_1}{\sigma_1^2} + \frac{\mu_2}{\sigma_2^2}.
+\]
+The first is the variance part of \eqref{eq:update1d}. Multiplying the
+second by $\sigma_3^2 = \sigma_1^2\sigma_2^2/(\sigma_1^2 + \sigma_2^2)$
+gives the mean part. So \emph{the product of two bell curves is another
+bell curve}, and it is exactly the one the update formula gives. The
+``terms without $x$'' only change the height of the curve, not its shape.
+
+\paragraph{Normalize.} The product has the right shape but the wrong
+area. Figure~\ref{fig:bayes1d} shows our example from
+Section~\ref{sec:update}: odometry says $30 \pm 4$, the camera says
+$34 \pm 2$. The product (dashed) is a bell curve centered at $33.2$ with
+$\sigma = 1.8$, but its area is only $0.060$. Dividing by $0.060$ gives the
+updated estimate (green). Because we know the answer is a bell curve, we
+never need to compute that area: the bell curve formula already has the
+right number in front.
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=0.75\textwidth]{Figure_7.png}
+  \caption{Bayes' rule with bell curves. Multiplying the odometry estimate
+    (blue) by the camera's likelihood (orange) gives a curve (dashed) with
+    the right shape but too little area. Dividing by its area gives the
+    updated estimate (green), the same one that \eqref{eq:update1d} gives.}
+  \label{fig:bayes1d}
+\end{figure}
+
+\subsection{Two dimensions}
+\label{app:bayes2d}
+
+The 2D argument is the same, with matrices. A 2D bell curve is
+\[
+  p(\x) \propto \exp\!\Bigl(-\tfrac{1}{2}\,(\x-\mean)\T P\inv (\x-\mean)\Bigr),
+\]
+and multiplying two of these adds their exponents. Multiplying out, the
+exponent of the product is
+\begin{align*}
+  &-\tfrac{1}{2}\Bigl[(\x-\mean_1)\T P_1\inv (\x-\mean_1)
+                   + (\x-\mean_2)\T P_2\inv (\x-\mean_2)\Bigr] \\
+  &\qquad = -\tfrac{1}{2}\Bigl[\x\T (P_1\inv + P_2\inv)\,\x
+                   - 2\,\x\T (P_1\inv\mean_1 + P_2\inv\mean_2)\Bigr]
+    + \text{(terms without $\x$)}.
+\end{align*}
+This has the same form as the exponent of a single bell curve with mean
+$\mean_3$ and covariance $P_3$,
+\[
+  -\tfrac{1}{2}\Bigl[\x\T P_3\inv \x - 2\,\x\T P_3\inv\mean_3\Bigr]
+  + \text{(terms without $\x$)},
+\]
+and matching the two term by term gives the information form
+\eqref{eq:info}. As in 1D, normalizing only fixes the height.
+
+\subsection{The gain form}
+\label{app:gain}
+
+To get from the information form to the gain form
+\eqref{eq:K}--\eqref{eq:P3}, let $S = P_1 + P_2$. You can check that
+$P_1\inv + P_2\inv = P_2\inv S P_1\inv = P_1\inv S P_2\inv$; inverting
+(remember that $(AB)\inv = B\inv A\inv$) gives
+$P_3 = P_1 S\inv P_2 = P_2 S\inv P_1$. With $K = P_1 S\inv$,
+we have $I - K = (S - P_1)S\inv = P_2 S\inv$, so
+$P_3 = P_2 S\inv P_1 = (I-K)P_1$, which is \eqref{eq:P3}. For the mean,
+\[
+  \mean_3 = P_3 P_1\inv \mean_1 + P_3 P_2\inv \mean_2
+          = P_2 S\inv \mean_1 + P_1 S\inv \mean_2
+          = (I-K)\,\mean_1 + K\,\mean_2 ,
+\]
+which is \eqref{eq:mean3}.
+
+\subsection{What the normalizing number tells us}
+\label{app:normalizer}
+
+We threw away the number we divided by, $p(z)$, but it carries useful
+information: it is how likely the reading was, before we saw it. Keeping
+track of the ``terms without $x$'' in the 1D calculation (it takes some
+algebra) shows that the area of the product is
+\[
+  p(z) = \frac{1}{\sqrt{2\pi(\sigma_1^2+\sigma_2^2)}}
+         \exp\!\Bigl(-\frac{(\mu_2-\mu_1)^2}{2(\sigma_1^2+\sigma_2^2)}\Bigr),
+\]
+a bell curve in the \emph{difference} $\mu_2 - \mu_1$ between the reading and
+our guess, with variance $\sigma_1^2 + \sigma_2^2$. For our example this is
+$e^{-16/40}/\sqrt{40\pi} \approx 0.060$, the area in
+Figure~\ref{fig:bayes1d}. In 2D the exponent becomes
+\[
+  -\tfrac{1}{2}\,(\mean_2-\mean_1)\T (P_1+P_2)\inv (\mean_2-\mean_1)
+  = -\tfrac{1}{2}\,d^2 ,
+\]
+which is the $d^2$ from the tip about bad readings in
+Section~\ref{sec:tips}. A reading with a large $d^2$ is one the filter
+thought was very unlikely. Either something strange happened, or (more
+often) the reading is wrong. That is why we skip it.
+
+\subsection{The whole filter, the Bayesian way}
+\label{app:wholefilter}
+
+Seen through Bayes' rule, the Kalman filter keeps a belief about where the
+robot is, always in the form of a bell curve, and changes it in two ways:
+\begin{itemize}
+  \item \textbf{Predict.} When the robot moves, the belief shifts by the
+        move and spreads out, because the move is uncertain. Adding
+        independent errors adds their covariances, so $P$ becomes $P + Q$.
+  \item \textbf{Update.} When a reading arrives, multiply the belief by the
+        reading's likelihood and normalize. Since bell curves times bell
+        curves are bell curves, the belief stays a bell curve, and the
+        formulas of Section~\ref{sec:update} do the multiplying for us.
+\end{itemize}
+Bayes' rule works for any shape of belief, such as the six-column list in
+Section~\ref{app:discrete}. What makes the Kalman filter so simple is that
+with bell curves, the whole belief is described by just a mean and a
+covariance matrix.
 
 \end{document}

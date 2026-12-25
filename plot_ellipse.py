@@ -219,7 +219,11 @@ def finish_plot(fig, ax, title, legend_loc="upper left", units=""):
     ax.set_aspect("equal")      # essential: otherwise the ellipses are distorted
     ax.grid(True, alpha=0.3)
     ax.legend(loc=legend_loc)
+    wait_for_key(fig)
 
+
+def wait_for_key(fig):
+    """Show the window, and wait for a key press to close it."""
     # Close the window (and end the program) when any key is pressed.
     # First turn off matplotlib's built-in key shortcuts (e.g. 's' = save,
     # 'l' = log scale) so a key press does only one thing: exit.
@@ -486,6 +490,42 @@ def example6(seed=8):
           f"odometry only {err_o.max():.1f} in")
 
 
+def bell(x, mu, var):
+    """The 1D bell curve (normal density) with mean mu and variance var."""
+    return np.exp(-(x - mu)**2 / (2 * var)) / np.sqrt(2 * np.pi * var)
+
+
+def example7():
+    """Bayes in 1D: multiply two bell curves, then normalize.
+
+    Odometry says 30 +/- 4 in, the camera says 34 +/- 2 in. Their product
+    is already the right shape, a bell curve centered at 33.2 with sigma
+    1.8, but its area is only about 0.06. Dividing by that area
+    (normalizing) gives the updated estimate."""
+    mu1, var1 = 30.0, 16.0          # odometry
+    mu2, var2 = 34.0, 4.0           # camera
+    x = np.linspace(15, 45, 1000)
+    p1 = bell(x, mu1, var1)
+    p2 = bell(x, mu2, var2)
+    product = p1 * p2
+    area = np.trapezoid(product, x)     # = bell(mu2, mu1, var1 + var2)
+    posterior = product / area
+
+    fig, ax = plt.subplots(figsize=(8, 4.5))
+    ax.plot(x, p1, color="C0", label="odometry: 30 $\\pm$ 4")
+    ax.plot(x, p2, color="C1", label="camera: 34 $\\pm$ 2")
+    ax.plot(x, product, "k--", label=f"product (area {area:.3f})")
+    ax.plot(x, posterior, color="C2", linewidth=2,
+            label="product / area: 33.2 $\\pm$ 1.8")
+    ax.set_title("Bayes: multiply, then normalize")
+    ax.set_xlabel("x (in)")
+    ax.set_ylabel("probability density")
+    ax.set_ylim(bottom=0)
+    ax.grid(True, alpha=0.3)
+    ax.legend(loc="upper left")
+    wait_for_key(fig)
+
+
 if __name__ == "__main__":
     example1()
     example2()
@@ -493,3 +533,4 @@ if __name__ == "__main__":
     example4()
     example5()
     example6()
+    example7()
