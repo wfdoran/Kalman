@@ -278,18 +278,22 @@ ellipse, nothing is wrong: it should happen most of the time.
 \section{Combining two estimates: the update}
 \label{sec:update}
 
-Suppose our current estimate of the robot's position is $\mean_1$ with
-covariance $P_1$, and the camera now reports, from an AprilTag, that the
-robot is at $\mean_2$ with covariance $P_2$. We have two estimates of the
-same thing. What is the best way to combine them into one,
-$(\mean_3, P_3)$?
+The key step in using a Kalman filter is combining new information
+about the robot's position with our current estimate, and doing it in
+a mathematically rigorous way\footnote{The details are in
+Appendix~A.}.  Suppose our current estimate of the robot's position is
+$\mean_1$ with covariance $P_1$, and the camera now reports, from an
+AprilTag, that the robot is at $\mean_2$ with covariance $P_2$. We
+have two estimates of the robot's position. What is the best way to
+combine them into one, $(\mean_3, P_3)$?
 
-\subsection{One dimension first}
+\subsection{One dimension version}
 
-Suppose odometry says $x = 30 \pm 4$ inches and the camera says
-$x = 34 \pm 2$ inches. We should trust the camera more, since its error is
-smaller, but not ignore odometry. The best combination weights each guess by
-the \emph{other} one's variance:
+Let's start with the 1D version.  Suppose odometry says $x = 30 \pm 4$
+inches and the camera says $x = 34 \pm 2$ inches. We should trust the
+camera more, since its error is smaller, but not ignore odometry. The
+best combination weights each guess by the \emph{other} one's
+variance:
 \begin{equation}
   \mu_3 = \frac{\sigma_2^2\,\mu_1 + \sigma_1^2\,\mu_2}{\sigma_1^2 + \sigma_2^2},
   \qquad
@@ -317,17 +321,18 @@ current guess:
   \sigma_3^2 = (1-k)\,\sigma_1^2 .
   \label{eq:gain1d}
 \end{equation}
-The number $k$, between $0$ and $1$, is called the \textbf{gain}. It says
-what fraction of the way to move from our guess toward the new reading.
-Here $k = 16/20 = 0.8$, so we move $80\%$ of the way from $30$ to $34$. A
-perfect sensor ($\sigma_2 = 0$) gives $k = 1$, and we jump straight to the
-reading; a useless one ($\sigma_2$ huge) gives $k \approx 0$, and we ignore
-it.
+The number $k$, between $0$ and $1$, is called the \textbf{gain}. It
+says what fraction of the way we move from our current estimate toward the
+new reading.  Here $k = 16/20 = 0.8$, so we move $80\%$ of the way
+from $30$ to $34$. A perfect sensor ($\sigma_2 = 0$) gives $k = 1$,
+and we jump straight to the reading; a useless sensor ($\sigma_2$
+huge) gives $k \approx 0$, and we ignore it.
 
 \subsection{Two dimensions: the Kalman update}
 
-In 2D the formulas look the same, with matrices in place of numbers. The gain
-is now a $2\times 2$ matrix $K$, called the \textbf{Kalman gain}:
+In 2D, the formulas look the same, with matrices in place
+of numbers. The gain is now a $2\times 2$ matrix $K$, called the
+\textbf{Kalman gain}:
 \begin{align}
   K       &= P_1 \,(P_1 + P_2)\inv
            && \text{the Kalman gain} \label{eq:K}\\
@@ -381,9 +386,9 @@ in $y$. Working through \eqref{eq:K}--\eqref{eq:P3} gives
 
 Things to notice:
 \begin{itemize}
-  \item The green ellipse is smaller than both of the others. Their areas
-        $\pi\sqrt{\det P}$ are $5.4$ (current), $5.2$ (sensor) and $2.0$
-        (updated). Combining two estimates always helps.
+  \item The green ellipse is smaller than both of the others. The areas
+  of the three ellipses $\pi\sqrt{\det P}$ are $5.4$ (current), $5.2$
+  (sensor) and $2.0$ (updated). Combining two estimates always helps.    
   \item In each direction, the result leans toward whichever estimate is
         better in that direction. It lands near the sensor in $x$, where the
         sensor is good, and moves less far in $y$.
@@ -392,7 +397,7 @@ Things to notice:
         $(3.80, 2.70)$. The current estimate has $\rho = 0.5$: its $x$ and
         $y$ errors tend to go together. The sensor says $x$ is about $2$
         bigger than we thought, which hints that our $y$ is too small as
-        well, so $y$ moves up further. The off-diagonal entries of $K$ are
+        well, so $y$ moves up farther. The off-diagonal entries of $K$ are
         how a reading in one direction corrects the other.
 \end{itemize}
 
