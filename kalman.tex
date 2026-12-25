@@ -405,18 +405,19 @@ Things to notice:
 \section{Driving: the predict step}
 \label{sec:predict}
 
-As the driver drives, odometry (encoders on the drive wheels or on dead
-wheels) reports how far the robot moved: $\vect{u} = (\Delta x, \Delta y)\T$.
-Odometry is good but not perfect. Wheels slip and the robot gets bumped, so
-the actual move is $\vect{u} + \vect{w}$, where the small error $\vect{w}$
-averages zero and has covariance $Q$. The new position is
+As the robot moves, odometry (encoders on the drive wheels or on dead
+wheels) reports how far the robot moved: $\vect{u} = (\Delta x, \Delta
+y)\T$.  Odometry is good but not perfect. Wheels slip and the robot
+gets bumped, so the actual move is $\vect{u} + \vect{w}$, where the
+small error $\vect{w}$ averages zero and has covariance $Q$. The new
+position is
 \begin{equation}
   \x' = \x + \vect{u} + \vect{w}.
 \end{equation}
 
 \subsection{The math}
 
-The new best guess is the old guess plus the move odometry reports:
+The new best estimate is the old estimate plus the move odometry reports:
 \begin{equation}
   \mean' = \mean + \vect{u}.
   \label{eq:predict_mean}
@@ -436,19 +437,7 @@ matrices add the same way:
   \label{eq:predict_cov}
 \end{equation}
 This is the Kalman filter's \textbf{predict} step.
-
-\paragraph{Why do variances add? (optional)}
-With old error $\vect{e}$ and move error $\vect{w}$, the new covariance is
-the average of $(\vect{e}+\vect{w})(\vect{e}+\vect{w})\T$:
-\[
-  P' = \underbrace{\operatorname{avg}(\vect{e}\vect{e}\T)}_{P}
-     + \underbrace{\operatorname{avg}(\vect{e}\vect{w}\T)
-                 + \operatorname{avg}(\vect{w}\vect{e}\T)}_{0}
-     + \underbrace{\operatorname{avg}(\vect{w}\vect{w}\T)}_{Q}.
-\]
-The middle terms average to zero because the errors are independent: a
-positive $\vect{e}$ is equally likely to be paired with a positive or a
-negative $\vect{w}$.
+Appendix~\ref{app:variances} explains why variances add.
 
 \subsection{Choosing \texorpdfstring{$Q$}{Q}}
 
@@ -460,20 +449,23 @@ distance driven, so a good simple choice is
 \end{equation}
 where $\lVert\vect{u}\rVert = \sqrt{\Delta x^2 + \Delta y^2}$ is the length of
 the move. The constant $k$ is the variance added per inch driven. To measure
-it, drive a known distance $D$ several times, measure where the robot really
-stops each time, and compute the variance $s^2$ of the stopping points; then
-$k \approx s^2/D$. Wheel slip mostly causes error \emph{along} the direction
-of travel, so a fancier $Q$ could be stretched along $\vect{u}$, but the
-round $Q$ of \eqref{eq:Q} is a fine place to start.
+it, start the robot from the same marked spot each time, drive a known
+distance $D$ straight ahead several times, and measure how far the robot
+really went each time. Compute the variance $s^2$ of those distances, the
+error \emph{along} the direction of travel; then $k \approx s^2/D$.
+Wheel slip causes most of the error in this direction, so using the same
+$k$ sideways is on the safe side. A fancier $Q$ could be stretched along
+$\vect{u}$, but the basic $Q$ of \eqref{eq:Q} is a fine place to start.
 
 \subsection{A picture}
 
-Figure~\ref{fig:predict} starts from a small, tilted ellipse, like one we
-might have just after a good reading, then moves three times with
-$Q = 0.4\,I$ and no readings. Each move adds $Q$. The ellipse grows, and
-because this $Q$ is round, it also gets rounder: the correlation drops from
-$0.82$ to $0.31$, $0.19$ and $0.14$. As the move errors pile up, they matter
-more than what we knew at the start.
+Figure~\ref{fig:predict} shows a robot that makes three moves.  The
+robot starts with a small, tilted ellipse, like one we might have just
+after a good reading, then moves three times with $Q = 0.4\,I$ and no
+sensor readings. Each move adds $Q$. The ellipse grows, and because
+this $Q$ is round, it also gets rounder: the correlation drops from
+$0.82$ to $0.31$, $0.19$ and $0.14$. As the move errors pile up, they
+matter more than what we knew at the start.
 
 \begin{figure}[htbp]
   \centering
@@ -985,7 +977,8 @@ robot is, always in the form of a bell curve, and changes it in two ways:
 \begin{itemize}
   \item \textbf{Predict.} When the robot moves, the belief shifts by the
         move and spreads out, because the move is uncertain. Adding
-        independent errors adds their covariances, so $P$ becomes $P + Q$.
+        independent errors adds their covariances (Appendix~\ref{app:variances}),
+        so $P$ becomes $P + Q$.
   \item \textbf{Update.} When a reading arrives, multiply the belief by the
         reading's likelihood and normalize. Since bell curves times bell
         curves are bell curves, the belief stays a bell curve, and the
@@ -995,5 +988,21 @@ Bayes' rule works for any shape of belief, such as the six-column list in
 Section~\ref{app:discrete}. What makes the Kalman filter so simple is that
 with bell curves, the whole belief is described by just a mean and a
 covariance matrix.
+
+%======================================================================
+\section{Why do variances add?}
+\label{app:variances}
+
+With old error $\vect{e}$ and move error $\vect{w}$, the new covariance is
+the average of $(\vect{e}+\vect{w})(\vect{e}+\vect{w})\T$:
+\[
+  P' = \underbrace{\operatorname{avg}(\vect{e}\vect{e}\T)}_{P}
+     + \underbrace{\operatorname{avg}(\vect{e}\vect{w}\T)
+                 + \operatorname{avg}(\vect{w}\vect{e}\T)}_{0}
+     + \underbrace{\operatorname{avg}(\vect{w}\vect{w}\T)}_{Q}.
+\]
+The middle terms average to zero because the errors are independent: a
+positive $\vect{e}$ is equally likely to be paired with a positive or a
+negative $\vect{w}$.
 
 \end{document}
