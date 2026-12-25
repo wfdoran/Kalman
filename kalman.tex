@@ -128,24 +128,28 @@ on a first reading.
 
 \subsection{One dimension: a guess and a standard deviation}
 
-Suppose we want to know the robot's $x$ coordinate. We never know it exactly,
-so we give two numbers: our best guess $\mu$ (the \textbf{mean}) and a
-\textbf{standard deviation} $\sigma$ that says how far off the guess is likely
-to be. ``$x = 30 \pm 4$ inches'' means $\mu = 30$, $\sigma = 4$.
+Suppose we want to describe the current $x$ coordinate of the robot.
+We never know it exactly.  Instead we encode it with two numbers: our
+best guess $\mu$ (the \textbf{mean}) and a \textbf{standard deviation}
+$\sigma$ that says how far off the guess is likely to be. ``$x = 30
+\pm 4$ inches'' means $\mu = 30$, $\sigma = 4$.
 
-More precisely, if $e = x - \mu$ is the error of our guess, then the
-\textbf{variance} $\sigma^2$ is the average of $e^2$ (over all the situations
-we might be in), and $\sigma$ is its square root. We picture the possible
-values of $x$ with a bell curve, the \emph{normal} or \emph{Gaussian}
-distribution, centered on $\mu$ with width set by $\sigma$. About $68\%$ of
-the time the true value is within $\sigma$ of the guess, and about $95\%$ of
-the time within $2\sigma$.
+More precisely, if $e = x - \mu$ is the error of our best guess, then
+the \textbf{variance} $\mathrm{var} = \sigma^2$ is the average of
+$e^2$ (over all the situations we might be in), and $\sigma$ is its
+square root. We picture the possible values of $x$ with a bell curve,
+the \emph{normal} or \emph{Gaussian} distribution, centered on $\mu$
+with width set by $\sigma$. About $68\%$ of the time the true value is
+within $\sigma$ of the guess, and about $95\%$ of the time within
+$2\sigma$.
 
 \subsection{Two dimensions: the covariance matrix}
 
-For a position $\x = (x, y)\T$ on the field, the best guess is a point
-$\mean = (\mu_x, \mu_y)\T$, and the uncertainty is described by a $2\times 2$
-\textbf{covariance matrix}
+To describe the two-dimensional location of the robot, we could just
+give the mean and standard deviation of the $x$ and $y$
+coordinates.  However, this misses that the errors in the $x$ and $y$
+coordinates are often related.  As before, the best guess is a point,
+$\mean = (\mu_x, \mu_y)\T$, but the uncertainty is now described by a $2\times 2$ \textbf{covariance matrix}
 \begin{equation}
   P =
   \begin{pmatrix}
@@ -182,32 +186,38 @@ set of points $\x$ for which
   d^2 = (\x-\mean)\T P\inv (\x-\mean) = 1 .
   \label{eq:mahalanobis}
 \end{equation}
-The number $d$ is the distance from $\x$ to the guess, measured in standard
-deviations and taking the shape of the uncertainty into account. It is called
-the \textbf{Mahalanobis distance}. Every point on the ellipse is ``one
-standard deviation away'', so we call it the \textbf{1$\sigma$ ellipse}. In
-one dimension, $d^2 = (x-\mu)^2/\sigma^2$, and $d = 1$ gives exactly the two
-ends of the interval $\mu \pm \sigma$.
+The value $d$ is the distance from $\x$ to $\mean$, measured in
+standard deviations and taking the shape of the uncertainty into
+account. It is called the \textbf{Mahalanobis distance}. Every point
+on the ellipse is ``one standard deviation away,'' so we call it the
+\textbf{1$\sigma$ ellipse}. Note that in one dimension, the solutions
+to $d^2 = (x-\mu)^2/\sigma^2 = 1$ are exactly the two ends of the
+interval $\mu \pm \sigma$.
 
 To draw the ellipse we need its size and tilt. For
-$P = \bigl(\begin{smallmatrix} a & b \\ b & c \end{smallmatrix}\bigr)$, the
-lengths of its two half-axes are $\sqrt{\lambda_1}$ and $\sqrt{\lambda_2}$,
-where
+\[
+P = \begin{pmatrix} a & b \\ b & c \end{pmatrix},
+\]
+the lengths of its two half-axes are $\sqrt{\lambda_1}$ and
+$\sqrt{\lambda_2}$, where
 \begin{equation}
   \lambda_{1,2} = \frac{a+c}{2} \pm \sqrt{\Bigl(\frac{a-c}{2}\Bigr)^2 + b^2},
   \label{eq:eigenvalues}
 \end{equation}
 and the long axis makes an angle $\theta$ with the $x$ axis, where
 \begin{equation}
-  \tan 2\theta = \frac{2b}{a-c}.
+  \theta = \frac{1}{2} \tan^{-1} \Bigl( \frac{2b}{a-c} \Bigr)
   \label{eq:tilt}
 \end{equation}
-The numbers $\lambda_1$ and $\lambda_2$ are the \textbf{eigenvalues} of $P$,
-and the directions of the axes are its \textbf{eigenvectors}; the program
-uses the NumPy function \texttt{eigh} to find them. The area of the ellipse
-is $\pi\sqrt{\lambda_1\lambda_2} = \pi\sqrt{\det P}$, where
-$\det P = ac - b^2$ is the determinant. That is a handy single number for
-``how uncertain''.
+In practice, you should use $\mathrm{atan2}$.
+
+The numbers $\lambda_1$ and $\lambda_2$ are the \textbf{eigenvalues}
+of $P$, and the directions of the axes are its \textbf{eigenvectors};
+the program uses the NumPy function \texttt{eigh} to find them. The
+area of the ellipse is $\pi\sqrt{\lambda_1\lambda_2} = \pi\sqrt{\det
+  P}$, where $\det P = ac - b^2$ is the determinant. The area is a
+handy single number for ``how uncertain'' we are in our current
+position.
 
 \subsection{Getting a feel for it}
 
@@ -245,7 +255,7 @@ combine estimates.
   \label{fig:ellipses}
 \end{figure}
 
-\paragraph{How often is the truth inside the ellipse?}
+\subsection{How often is the true position inside the ellipse?}
 Less often than you might think. In one dimension the truth is within
 $1\sigma$ of the guess $68\%$ of the time, but in two dimensions it is inside
 the 1$\sigma$ ellipse only $39\%$ of the time. The chance of being inside
