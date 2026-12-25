@@ -444,17 +444,17 @@ Appendix~\ref{app:variances} explains why variances add.
 $Q$ describes how good our odometry is. Odometry errors grow with the
 distance driven, so a good simple choice is
 \begin{equation}
-  Q = k\,\lVert\vect{u}\rVert\, I ,
+  Q = \alpha\,\lVert\vect{u}\rVert\, I ,
   \label{eq:Q}
 \end{equation}
 where $\lVert\vect{u}\rVert = \sqrt{\Delta x^2 + \Delta y^2}$ is the length of
-the move. The constant $k$ is the variance added per inch driven. To measure
+the move. The constant $\alpha$ is the variance added per inch driven. To measure
 it, start the robot from the same marked spot each time, drive a known
 distance $D$ straight ahead several times, and measure how far the robot
 really went each time. Compute the variance $s^2$ of those distances, the
-error \emph{along} the direction of travel; then $k \approx s^2/D$.
+error \emph{along} the direction of travel; then $\alpha \approx s^2/D$.
 Wheel slip causes most of the error in this direction, so using the same
-$k$ sideways is on the safe side. A fancier $Q$ could be stretched along
+$\alpha$ sideways is on the safe side. A fancier $Q$ could be stretched along
 $\vect{u}$, but the basic $Q$ of \eqref{eq:Q} is a fine place to start.
 
 \subsection{A picture}
@@ -481,37 +481,43 @@ matter more than what we knew at the start.
 \section{Putting it all together}
 \label{sec:together}
 
-The Kalman filter repeats the two steps:
+The Kalman filter repeats the two steps from
+Sections~\ref{sec:update} and~\ref{sec:predict}:
 \begin{center}
 \fbox{\begin{minipage}{0.88\textwidth}
 \begin{enumerate}
   \setlength{\itemsep}{0.3em}
-  \item[0.] \textbf{Start} with a guess $\mean$ and a covariance $P$ big
-        enough to cover how wrong the guess might be.
-  \item[1.] \textbf{Move} by $\vect{u}$ (predict):
-        $\mean \leftarrow \mean + \vect{u}$,\quad $P \leftarrow P + Q$.
-        The ellipse moves and grows.
-  \item[2.] \textbf{Sense}: when a reading $\vect{z}$ with covariance $R$
-        arrives, update:
-        $K = P(P+R)\inv$,\quad
-        $\mean \leftarrow \mean + K(\vect{z} - \mean)$,\quad
+\item[0.] \textbf{Start} with the robot's initial position $\mean$
+  and a covariance $P$ big enough to cover how wrong the placement
+  might be.
+\item[1.] \textbf{Move} by $\vect{u}$, and apply the predict step:
+  $\mean \leftarrow \mean + \vect{u}$,\quad $P \leftarrow P + Q$,
+        where $Q = \alpha\,\lVert\vect{u}\rVert\, I$.
+        The position gets updated and the covariance ellipse grows.
+  \item[2.] \textbf{Sense} the position with a sensor, which gives a reading
+        $\mean_2$ with covariance $P_2$.
+        Apply the Kalman filter update:
+        $K = P(P+P_2)\inv$,\quad
+        $\mean \leftarrow \mean + K(\mean_2 - \mean)$,\quad
         $P \leftarrow (I-K)P$.
-        The ellipse moves toward the reading and shrinks.
+        The position estimate moves toward the reading and the
+        covariance ellipse shrinks.
   \item[3.] Go back to step 1.
 \end{enumerate}
 \end{minipage}}
 \end{center}
-The steps do not have to alternate. On our robot, odometry updates many times
-per second and AprilTag readings arrive only when a tag is in view, so we
-predict after every odometry update and update whenever a reading arrives.
+The steps do not have to alternate. The odometry updates many times
+per second, whereas the AprilTag readings arrive only when a tag is in
+view, so we predict after every odometry update and apply the Kalman
+filter update only when a sensor reading arrives.
 
 Figure~\ref{fig:together} shows the filter tracking a simulated robot over
 eight moves. The actual moves have random errors with
 $Q = 0.1\,\lVert\vect{u}\rVert\,I$, and after each move a sensor reads the
 position with covariance
-$R = \bigl(\begin{smallmatrix} 0.3 & 0 \\ 0 & 1 \end{smallmatrix}\bigr)$,
-which is better in $x$ than in $y$. The filter's starting guess is about
-$1$ unit from the truth, with $P = 2I$.
+$P_2 = \bigl(\begin{smallmatrix} 0.3 & 0 \\ 0 & 1 \end{smallmatrix}\bigr)$,
+which is better in $x$ than in $y$. The starting guess is about
+$1$ unit from the truth, with the initial covariance $P = 2I$.
 
 \begin{figure}[htbp]
   \centering
@@ -539,11 +545,9 @@ Things to notice:
         uncertainty each move adds balances what each reading removes.
   \item The green ellipses are taller than they are wide, because the sensor
         is worse in $y$ than in $x$.
-  \item The true position is not always inside the ellipses, and it should
-        not be: Section~\ref{sec:covariance} says a 1$\sigma$ ellipse holds
-        the truth only $39\%$ of the time. We checked this by running the
-        same example $4000$ times: the true position was inside the green
-        ellipse $39.5\%$ of the time. The filter's ellipses are honest.
+      \item The true position is not always inside the ellipses as expected.
+        Section~\ref{sec:covariance} says a 1$\sigma$ ellipse holds
+        the truth only $39\%$ of the time.  The filter's ellipses are honest.
 \end{itemize}
 
 %======================================================================
