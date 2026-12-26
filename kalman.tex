@@ -66,7 +66,7 @@ come from the Python program \texttt{plot\_ellipse.py}.
 
 \section{Math you will need}
 
-Vectors and $2\times 2$ matrices.  To multiply two matrices:
+You will need vectors and $2\times 2$ matrices.  To multiply two matrices:
 \[ \begin{pmatrix} a & b \\ c & d \end{pmatrix}
 \begin{pmatrix} e & f \\ g & h \end{pmatrix} =
 \begin{pmatrix} ae + bg & af + bh \\ ce + dg & cf + dh\end{pmatrix}.
@@ -109,18 +109,18 @@ the \textbf{average} (mean) is
 \]
 The \textbf{variance} is
 \[
-\textrm{var} = \frac{1}{n} \sum_{i=1}^n (x_i - \mu)^2.
+\mathrm{var} = \frac{1}{n} \sum_{i=1}^n (x_i - \mu)^2.
 \]
 The \textbf{standard deviation}
 \[
-\sigma = \sqrt{\textrm{var}}
+\sigma = \sqrt{\mathrm{var}}
 \]
 is the square root of the variance. Section~\ref{sec:covariance} reviews
 these values.
 
 
-Sections marked \emph{optional} contain derivations that you can skip
-on a first reading.
+The appendices contain derivations that you can skip on a first
+reading.
 
 %======================================================================
 \section{Describing what we know: mean and covariance}
@@ -204,12 +204,18 @@ $\sqrt{\lambda_2}$, where
   \lambda_{1,2} = \frac{a+c}{2} \pm \sqrt{\Bigl(\frac{a-c}{2}\Bigr)^2 + b^2},
   \label{eq:eigenvalues}
 \end{equation}
-and the long axis makes an angle $\theta$ with the $x$ axis, where
+and the long axis, of half-length $\sqrt{\lambda_1}$, makes an angle
+$\theta$ with the $x$ axis, where
 \begin{equation}
-  \theta = \frac{1}{2} \tan^{-1} \Bigl( \frac{2b}{a-c} \Bigr)
+  \theta = \frac{1}{2} \tan^{-1} \Bigl( \frac{2b}{a-c} \Bigr).
   \label{eq:tilt}
 \end{equation}
-In practice, you should use $\mathrm{atan2}$.
+This formula breaks down when $a = c$, since then $2b/(a-c)$ is
+infinite.  To handle this case, use the code
+{\tt theta = 0.5 * atan2(2*b, a-c);} to compute $\theta$.
+This also makes sure that the $\theta$ is the angle of the
+long axis.
+
 
 The numbers $\lambda_1$ and $\lambda_2$ are the \textbf{eigenvalues}
 of $P$, and the directions of the axes are its \textbf{eigenvectors};
@@ -234,7 +240,7 @@ half-axes.
   \item[Green,] $P = \bigl(\begin{smallmatrix} 2 & 1 \\ 1 & 2
     \end{smallmatrix}\bigr)$: the same $\sigma_x$ and $\sigma_y$ as blue,
     but now $\rho = 0.5$. By \eqref{eq:eigenvalues} the eigenvalues are $3$
-    and $1$, and by \eqref{eq:tilt} the tilt is $45^\circ$. So the ellipse
+    and $1$, and since $a = c$ and $b > 0$, the tilt is $45^\circ$. So the ellipse
     reaches $\sqrt{3} \approx 1.73$ along the diagonal and only $1$ across
     it. If the true position is to the right of our guess, it is probably
     above it too.
@@ -280,14 +286,14 @@ ellipse, nothing is wrong: it should happen most of the time.
 
 The key step in using a Kalman filter is combining new information
 about the robot's position with our current estimate, and doing it in
-a mathematically rigorous way\footnote{The details are in
-Appendix~A.}.  Suppose our current estimate of the robot's position is
+a mathematically rigorous way.\footnote{The details are in
+Appendix~\ref{app:bayes}.}  Suppose our current estimate of the robot's position is
 $\mean_1$ with covariance $P_1$, and the camera now reports, from an
 AprilTag, that the robot is at $\mean_2$ with covariance $P_2$. We
 have two estimates of the robot's position. What is the best way to
 combine them into one, $(\mean_3, P_3)$?
 
-\subsection{One dimension version}
+\subsection{One-dimensional version}
 
 Let's start with the 1D version.  Suppose odometry says $x = 30 \pm 4$
 inches and the camera says $x = 34 \pm 2$ inches. We should trust the
@@ -309,7 +315,7 @@ For our numbers,
   \sigma_3 = \sqrt{3.2} \approx 1.8 .
 \]
 The answer, $33.2 \pm 1.8$, is closer to the camera's reading, and it is
-more certain than \emph{either} reading alone. Think of $1/\sigma^2$ as the
+more certain than \emph{either} estimate alone. Think of $1/\sigma^2$ as the
 amount of \emph{information} in an estimate: combining two estimates adds
 their information.
 
@@ -387,7 +393,7 @@ in $y$. Working through \eqref{eq:K}--\eqref{eq:P3} gives
 Things to notice:
 \begin{itemize}
   \item The green ellipse is smaller than both of the others. The areas
-  of the three ellipses $\pi\sqrt{\det P}$ are $5.4$ (current), $5.2$
+  $\pi\sqrt{\det P}$ of the three ellipses are $5.4$ (current), $5.2$
   (sensor) and $2.0$ (updated). Combining two estimates always helps.    
   \item In each direction, the result leans toward whichever estimate is
         better in that direction. It lands near the sensor in $x$, where the
@@ -493,7 +499,8 @@ Sections~\ref{sec:update} and~\ref{sec:predict}:
 \item[1.] \textbf{Move} by $\vect{u}$, and apply the predict step:
   $\mean \leftarrow \mean + \vect{u}$,\quad $P \leftarrow P + Q$,
         where $Q = \alpha\,\lVert\vect{u}\rVert\, I$.
-        The position gets updated and the covariance ellipse grows.
+        The position estimate moves by $\vect{u}$ and the covariance
+        ellipse grows.
   \item[2.] \textbf{Sense} the position with a sensor, which gives a reading
         $\mean_2$ with covariance $P_2$.
         Apply the Kalman filter update:
@@ -506,10 +513,10 @@ Sections~\ref{sec:update} and~\ref{sec:predict}:
 \end{enumerate}
 \end{minipage}}
 \end{center}
-The steps do not have to alternate. The odometry updates many times
+The steps do not have to alternate. Odometry reports many times
 per second, whereas the AprilTag readings arrive only when a tag is in
-view, so we predict after every odometry update and apply the Kalman
-filter update only when a sensor reading arrives.
+view, so we predict after every odometry reading and apply the Kalman
+filter update only when an AprilTag reading arrives.
 
 Figure~\ref{fig:together} shows the filter tracking a simulated robot over
 eight moves. The actual moves have random errors with
@@ -545,7 +552,7 @@ Things to notice:
         uncertainty each move adds balances what each reading removes.
   \item The green ellipses are taller than they are wide, because the sensor
         is worse in $y$ than in $x$.
-      \item The true position is not always inside the ellipses as expected.
+      \item The true position is not always inside the ellipses, as expected.
         Section~\ref{sec:covariance} says a 1$\sigma$ ellipse holds
         the truth only $39\%$ of the time.  The filter's ellipses are honest.
 \end{itemize}
@@ -577,15 +584,15 @@ The robot must then be a distance $r$ back from the tag along that direction:
   \label{eq:tagpos}
 \end{equation}
 
-\subsection{Building $P_2$: good bearing, poor range}
+\subsection{Building \texorpdfstring{$P_2$}{P2}: good bearing, poor range}
 
-The bearing is quite accurate, but the range can be off. The covariance $R$
+The bearing is quite accurate, but the range can be off. The covariance $P_2$
 should say exactly that:
 \begin{itemize}
   \item A \textbf{range} error $\sigma_r$ moves $\mean_2$ \emph{along} the
         line from the robot to the tag.
   \item A \textbf{bearing} error $\sigma_\varphi$ (in radians) moves
-        $mean_2$ \emph{across} that line. Turning by a small angle
+        $\mean_2$ \emph{across} that line. Turning by a small angle
         $\sigma_\varphi$ at distance $r$ moves a point sideways by about
         $r\,\sigma_\varphi$ (arc length is radius times angle), so the
         sideways standard deviation is $\sigma_s = r\,\sigma_\varphi$.
@@ -608,14 +615,14 @@ bearing $\varphi$:
 \end{equation}
 Multiplied out, with $c = \cos\varphi$ and $s = \sin\varphi$,
 \begin{equation}
-  R = \begin{pmatrix}
+  P_2 = \begin{pmatrix}
         \sigma_r^2 c^2 + \sigma_s^2 s^2 & (\sigma_r^2 - \sigma_s^2)\,c\,s \\
         (\sigma_r^2 - \sigma_s^2)\,c\,s & \sigma_r^2 s^2 + \sigma_s^2 c^2
       \end{pmatrix}.
   \label{eq:Rtag_expanded}
 \end{equation}
 Check: if the tag is straight to the right ($\varphi = 0$), then
-$R = \bigl(\begin{smallmatrix} \sigma_r^2 & 0 \\ 0 & \sigma_s^2
+$P_2 = \bigl(\begin{smallmatrix} \sigma_r^2 & 0 \\ 0 & \sigma_s^2
 \end{smallmatrix}\bigr)$, so the range error is all in $x$, as it should be.
 
 Both errors grow with distance. The sideways error $\sigma_s = r\sigma_\varphi$
@@ -630,7 +637,7 @@ $\sigma_s = 60 \times 0.035 = 2.1$ inches across it.
 Figure~\ref{fig:apriltag} shows readings of one tag from five spots on the
 field. The gray dots are $300$ simulated readings from each spot, made by
 adding random range and bearing errors and applying \eqref{eq:tagpos}. The
-blue ellipses are $R$ from \eqref{eq:Rtag}. Each cloud is stretched along its
+blue ellipses are $P_2$ from \eqref{eq:Rtag}. Each cloud is stretched along its
 line of sight, the far spots have bigger clouds, and the ellipses match the
 clouds well.
 
@@ -655,7 +662,7 @@ realistic, the simulated odometry has the kinds of errors real odometry has:
   \item the heading drifts by $0.15^\circ$ per move,
   \item there is a little random error on top, and
   \item partway along the bottom edge another robot shoves ours $10$ inches
-        sideways which the odometry does not notice.
+        sideways, which the odometry does not notice.
 \end{itemize}
 The filter knows none of this: it simply uses $Q = 0.15\,\lVert\vect{u}\rVert
 \, I$. For comparison, the dashed red line shows where odometry alone thinks
@@ -674,8 +681,9 @@ the robot is.
 
 Things to notice:
 \begin{itemize}
-  \item \textbf{Odometry alone drifts and never recovers.} After the bump it
-        is $10$ inches off, and the systematic errors keep adding up.
+  \item \textbf{Odometry alone drifts and is never corrected.} The bump
+        puts it $10$ inches off, and from then on the systematic errors
+        push it around, as much as $15$ inches from the truth.
   \item \textbf{The Kalman filter recovers.} The next AprilTag reading after
         the bump pulls the estimate back to the true path.
   \item On average over this drive the Kalman estimate was $4.0$ inches from
@@ -705,12 +713,16 @@ Things to notice:
   \item \textbf{Throw out bad readings.} A misread tag can be way off.
         Before updating, compute how surprising the reading is:
         \[
-          d^2 = (\vect{z}-\mean)\T (P + P_2)\inv (\vect{z}-\mean).
+          d^2 = (\mean_2-\mean)\T (P + P_2)\inv (\mean_2-\mean).
         \]
+        This is the distance of \eqref{eq:mahalanobis}, using the combined
+        uncertainty $P + P_2$ (Appendix~\ref{app:normalizer} explains why).
         If the filter is right, $d^2$ is larger than $9.2$ only $1\%$ of the
-        time, so a reading with $d^2 > 9.2$ is probably bad: skip it.
-      \item \textbf{Throw out repeated readings.} Each update from an AprilTag read
-        needs to be independent.   
+        time (by the formula $1 - e^{-k^2/2}$ of
+        Section~\ref{sec:covariance}, with $k^2 = 9.2$), so a reading with
+        $d^2 > 9.2$ is probably bad: skip it.
+      \item \textbf{Throw out repeated readings.} Each AprilTag reading used in an
+        update needs to be independent of the others.   
   \item \textbf{Several tags at once.} If the camera sees several tags in one
         frame, do one update per tag. If your software combines a cluster of
         tags into one position, use that position with a smaller $P_2$.
@@ -741,7 +753,7 @@ def kalman_update(mean1, cov1, mean2, cov2):
     return mean3, cov3
 
 def apriltag_cov(r, phi, sigma_range, sigma_bearing):
-    """R for a reading at range r and field bearing phi (radians)."""
+    """P_2 for a reading at range r and field bearing phi (radians)."""
     c, s = np.cos(phi), np.sin(phi)
     rot = np.array([[c, -s], [s, c]])
     return rot @ np.diag([sigma_range**2, (r * sigma_bearing)**2]) @ rot.T
