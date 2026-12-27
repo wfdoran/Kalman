@@ -53,20 +53,21 @@
 \maketitle
 
 \begin{abstract}
-Our FTC robot drives around a 12-foot by 12-foot field and needs to know
-where it is. Odometry tells us how far we have moved, but its small errors
-add up as we drive. The camera can spot AprilTags on the field walls and work
-out where we are, but each reading is a bit noisy, especially its distance.
-A \emph{Kalman filter} combines the two into a single best guess that is
-better than either one alone, and it keeps track of how much to trust that
-guess. This tutorial builds the filter one piece at a time and draws every
-estimate as an ellipse, so you can see what the math is doing. The figures
-come from the Python program \texttt{plot\_ellipse.py}.
+Our FTC robot drives around on a 12-foot by 12-foot field and needs to
+know where it is at all times. Odometry tells us how far we have
+moved, but its small errors add up as we drive. The camera can spot
+AprilTags on the field walls and work out where we are, but each
+reading is a bit noisy, especially its distance.  A \emph{Kalman
+filter} combines the two into a single best estimate that is better
+than either one alone, and it keeps track of how much to trust that
+estimate. This tutorial builds the filter one piece at a time and
+draws every estimate as an ellipse, so you can see what the math is
+doing.
 \end{abstract}
 
 \section{Math you will need}
 
-You will need vectors and $2\times 2$ matrices.  To multiply two matrices:
+You will need to know about vectors and $2\times 2$ matrices.  To multiply two matrices:
 \[ \begin{pmatrix} a & b \\ c & d \end{pmatrix}
 \begin{pmatrix} e & f \\ g & h \end{pmatrix} =
 \begin{pmatrix} ae + bg & af + bh \\ ce + dg & cf + dh\end{pmatrix}.
@@ -102,8 +103,8 @@ and
    \]
 
    
-We will use some basic statistics.  Given $n$ values $\{x_1, \dots, x_n\}$,
-the \textbf{average} (mean) is
+We will also use some basic statistics.  Given $n$ values $\{x_1,
+\dots, x_n\}$, the \textbf{average} (mean) is
 \[
 \mu = \frac{1}{n} \sum_{i=1}^n x_i.
 \]
@@ -118,38 +119,35 @@ The \textbf{standard deviation}
 is the square root of the variance. Section~\ref{sec:covariance} reviews
 these values.
 
-
-The appendices contain derivations that you can skip on a first
-reading.
-
 %======================================================================
 \section{Describing what we know: mean and covariance}
 \label{sec:covariance}
 
-\subsection{One dimension: a guess and a standard deviation}
+\subsection{One dimension: mean and standard deviation}
 
 Suppose we want to describe the current $x$ coordinate of the robot.
 We never know it exactly.  Instead we encode it with two numbers: our
-best guess $\mu$ (the \textbf{mean}) and a \textbf{standard deviation}
-$\sigma$ that says how far off the guess is likely to be. ``$x = 30
+best estimate $\mu$ (the \textbf{mean}) and a \textbf{standard deviation}~$\sigma$
+that says how far off the estimate is likely to be. ``$x = 30
 \pm 4$ inches'' means $\mu = 30$, $\sigma = 4$.
 
-More precisely, if $e = x - \mu$ is the error of our best guess, then
-the \textbf{variance} $\mathrm{var} = \sigma^2$ is the average of
-$e^2$ (over all the situations we might be in), and $\sigma$ is its
-square root. We picture the possible values of $x$ with a bell curve,
-the \emph{normal} or \emph{Gaussian} distribution, centered on $\mu$
-with width set by $\sigma$. About $68\%$ of the time the true value is
-within $\sigma$ of the guess, and about $95\%$ of the time within
-$2\sigma$.
+More precisely, if $e = x - \mu$ is the error in our estimate, then
+the \textbf{variance} $\mathrm{var}$ is the average of $e^2$ (over all
+the situations we might be in), and $\sigma = \sqrt{\mathrm{var}} $ is
+its square root. We picture the possible values of $x$ with a bell
+curve, the \emph{normal} or \emph{Gaussian} distribution, centered on
+$\mu$ with width set by $\sigma$. About $68\%$ of the time the true
+value is within $\sigma$ of the estimate, and about $95\%$ of the time
+within $2\sigma$.
 
 \subsection{Two dimensions: the covariance matrix}
 
-To describe the two-dimensional location of the robot, we could just
-give the mean and standard deviation of the $x$ and $y$
+To describe the two-dimensional location of the robot on the field, we
+could just give the mean and standard deviation of its $x$ and $y$
 coordinates.  However, this misses that the errors in the $x$ and $y$
-coordinates are often related.  As before, the best guess is a point,
-$\mean = (\mu_x, \mu_y)\T$, but the uncertainty is now described by a $2\times 2$ \textbf{covariance matrix}
+coordinates are often related.  As before, the best estimate is a
+point, $\mean = (\mu_x, \mu_y)\T$, but the uncertainty is now
+described by a $2\times 2$ \textbf{covariance matrix}
 \begin{equation}
   P =
   \begin{pmatrix}
@@ -167,15 +165,16 @@ $\mean = (\mu_x, \mu_y)\T$, but the uncertainty is now described by a $2\times 2
         $\rho < 0$, one tends to be too big when the other is too small. If
         $\rho = 0$, knowing one error tells you nothing about the other.
 \end{itemize}
-Where would correlation come from? Imagine the robot drives diagonally, up
-and to the right, and its wheels slip a little. If it went too far, it is too
-far right \emph{and} too far up: the $x$ and $y$ errors go together, so
-$\rho > 0$.
+Where could correlation come from? Imagine the robot drives
+diagonally, up and to the right ($x$ and $y$ both increasing), and as it
+comes to a stop, its wheels slip a little. If it went too far, it is
+too far right \emph{and} too far up; the $x$ and $y$ errors go
+together, and $\rho > 0$.
 
 The off-diagonal entry $\rho\,\sigma_x\sigma_y$ is called the
-\textbf{covariance} of $x$ and $y$: it is the average of the product of the
-two errors, $e_x e_y$. The two off-diagonal entries are always equal, so $P$
-is \textbf{symmetric}.
+\textbf{covariance} of $x$ and $y$.  It is the average of the product
+of the two errors, $e_x e_y$. The two off-diagonal entries are always
+equal, so $P$ is \textbf{symmetric}.
 
 \subsection{The one-standard-deviation ellipse}
 
@@ -188,23 +187,22 @@ set of points $\x$ for which
 \end{equation}
 The value $d$ is the distance from $\x$ to $\mean$, measured in
 standard deviations and taking the shape of the uncertainty into
-account. It is called the \textbf{Mahalanobis distance}. Every point
-on the ellipse is ``one standard deviation away,'' so we call it the
-\textbf{1$\sigma$ ellipse}. Note that in one dimension, the solutions
-to $d^2 = (x-\mu)^2/\sigma^2 = 1$ are exactly the two ends of the
-interval $\mu \pm \sigma$.
+account.  Every point on the ellipse is ``one standard deviation
+away'' from $\mean$, so we call it the \textbf{1$\sigma$ ellipse}. Note that in one
+dimension, the solutions to $d^2 = (x-\mu)^2/\sigma^2 = 1$ are exactly
+the two ends of the interval $\mu \pm \sigma$.
 
 To draw the ellipse we need its size and tilt. For
 \[
 P = \begin{pmatrix} a & b \\ b & c \end{pmatrix},
 \]
-the lengths of its two half-axes are $\sqrt{\lambda_1}$ and
-$\sqrt{\lambda_2}$, where
+the lengths of its two rotated axes are $\sqrt{\lambda_1}$ and
+$\sqrt{\lambda_2}$ where $\lambda_1 \ge \lambda_2$ are the solutions to
 \begin{equation}
   \lambda_{1,2} = \frac{a+c}{2} \pm \sqrt{\Bigl(\frac{a-c}{2}\Bigr)^2 + b^2},
   \label{eq:eigenvalues}
 \end{equation}
-and the long axis, of half-length $\sqrt{\lambda_1}$, makes an angle
+and the long axis (length $\sqrt{\lambda_1}$) makes an angle
 $\theta$ with the $x$ axis, where
 \begin{equation}
   \theta = \frac{1}{2} \tan^{-1} \Bigl( \frac{2b}{a-c} \Bigr).
@@ -212,18 +210,17 @@ $\theta$ with the $x$ axis, where
 \end{equation}
 This formula breaks down when $a = c$, since then $2b/(a-c)$ is
 infinite.  To handle this case, use the code
-{\tt theta = 0.5 * atan2(2*b, a-c);} to compute $\theta$.
-This also makes sure that the $\theta$ is the angle of the
-long axis.
+\texttt{theta = 0.5 * atan2(2*b, a-c)} to compute $\theta$.
+This also makes sure that $\theta$ is the angle of the
+long axis to the $x$ axis.
 
-
-The numbers $\lambda_1$ and $\lambda_2$ are the \textbf{eigenvalues}
-of $P$, and the directions of the axes are its \textbf{eigenvectors};
-the program uses the NumPy function \texttt{eigh} to find them. The
-area of the ellipse is $\pi\sqrt{\lambda_1\lambda_2} = \pi\sqrt{\det
-  P}$, where $\det P = ac - b^2$ is the determinant. The area is a
-handy single number for ``how uncertain'' we are in our current
-position.
+Optional math: The numbers $\lambda_1$ and $\lambda_2$ are the
+\textbf{eigenvalues} of $P$, and the directions of the axes are its
+\textbf{eigenvectors}.  In Python, the NumPy function
+\texttt{eigh} can be used to find them.  The area of the ellipse is
+$\pi\sqrt{\lambda_1\lambda_2} = \pi\sqrt{\det P}$, where $\det P = ac
+- b^2$ is the determinant. The area is a handy single number for ``how
+uncertain'' we are in our current position.
 
 \subsection{Getting a feel for it}
 
@@ -242,7 +239,7 @@ half-axes.
     but now $\rho = 0.5$. By \eqref{eq:eigenvalues} the eigenvalues are $3$
     and $1$, and since $a = c$ and $b > 0$, the tilt is $45^\circ$. So the ellipse
     reaches $\sqrt{3} \approx 1.73$ along the diagonal and only $1$ across
-    it. If the true position is to the right of our guess, it is probably
+    it. If the true position is to the right of our estimate, it is probably
     above it too.
   \item[Red,] $P = \bigl(\begin{smallmatrix} 2 & -1 \\ -1 & 2
     \end{smallmatrix}\bigr)$: $\rho = -0.5$ tilts the ellipse the other way.
@@ -263,7 +260,7 @@ combine estimates.
 
 \subsection{How often is the true position inside the ellipse?}
 Less often than you might think. In one dimension the truth is within
-$1\sigma$ of the guess $68\%$ of the time, but in two dimensions it is inside
+$1\sigma$ of the estimate $68\%$ of the time, but in two dimensions it is inside
 the 1$\sigma$ ellipse only $39\%$ of the time. The chance of being inside
 the $k\sigma$ ellipse is $1 - e^{-k^2/2}$:
 \begin{center}
@@ -298,7 +295,7 @@ combine them into one, $(\mean_3, P_3)$?
 Let's start with the 1D version.  Suppose odometry says $x = 30 \pm 4$
 inches and the camera says $x = 34 \pm 2$ inches. We should trust the
 camera more, since its error is smaller, but not ignore odometry. The
-best combination weights each guess by the \emph{other} one's
+best combination weights each estimate by the \emph{other} one's
 variance:
 \begin{equation}
   \mu_3 = \frac{\sigma_2^2\,\mu_1 + \sigma_1^2\,\mu_2}{\sigma_1^2 + \sigma_2^2},
@@ -320,7 +317,7 @@ amount of \emph{information} in an estimate: combining two estimates adds
 their information.
 
 The same formula can be written in a way that looks like a correction to our
-current guess:
+current estimate:
 \begin{equation}
   k = \frac{\sigma_1^2}{\sigma_1^2 + \sigma_2^2}, \qquad
   \mu_3 = \mu_1 + k\,(\mu_2 - \mu_1), \qquad
@@ -394,7 +391,7 @@ Things to notice:
 \begin{itemize}
   \item The green ellipse is smaller than both of the others. The areas
   $\pi\sqrt{\det P}$ of the three ellipses are $5.4$ (current), $5.2$
-  (sensor) and $2.0$ (updated). Combining two estimates always helps.    
+  (sensor) and $2.0$ (updated). Combining two estimates always helps.
   \item In each direction, the result leans toward whichever estimate is
         better in that direction. It lands near the sensor in $x$, where the
         sensor is good, and moves less far in $y$.
@@ -523,7 +520,7 @@ eight moves. The actual moves have random errors with
 $Q = 0.1\,\lVert\vect{u}\rVert\,I$, and after each move a sensor reads the
 position with covariance
 $P_2 = \bigl(\begin{smallmatrix} 0.3 & 0 \\ 0 & 1 \end{smallmatrix}\bigr)$,
-which is better in $x$ than in $y$. The starting guess is about
+which is better in $x$ than in $y$. The starting estimate is about
 $1$ unit from the truth, with the initial covariance $P = 2I$.
 
 \begin{figure}[htbp]
@@ -531,7 +528,7 @@ $1$ unit from the truth, with the initial covariance $P = 2I$.
   \includegraphics[width=0.68\textwidth,
                    trim=70.6bp 37.4bp 87.8bp 56.2bp, clip]{Figure_3.png}
   \caption{The full filter on a simple example. Black: the true path, which
-    the filter never sees. Blue: the starting guess. Orange: after each move
+    the filter never sees. Blue: the starting estimate. Orange: after each move
     (predict). Gray: the sensor readings. Green: after each reading
     (update).}
   \label{fig:together}
@@ -539,8 +536,8 @@ $1$ unit from the truth, with the initial covariance $P = 2I$.
 
 Things to notice:
 \begin{itemize}
-  \item The first update pulls the wrong starting guess close to the true
-        path. The large starting $P$ tells the filter not to trust its guess,
+  \item The first update pulls the wrong starting estimate close to the true
+        path. The large starting $P$ tells the filter not to trust its estimate,
         so the first gain is large, $K \approx
         \bigl(\begin{smallmatrix} 0.88 & 0 \\ 0 & 0.69
         \end{smallmatrix}\bigr)$, and the estimate moves most of the way to
@@ -722,7 +719,7 @@ Things to notice:
         Section~\ref{sec:covariance}, with $k^2 = 9.2$), so a reading with
         $d^2 > 9.2$ is probably bad: skip it.
       \item \textbf{Throw out repeated readings.} Each AprilTag reading used in an
-        update needs to be independent of the others.   
+        update needs to be independent of the others.
   \item \textbf{Several tags at once.} If the camera sees several tags in one
         frame, do one update per tag. If your software combines a cluster of
         tags into one position, use that position with a smaller $P_2$.
@@ -780,36 +777,42 @@ def apriltag_cov(r, phi, sigma_range, sigma_bearing):
 \label{app:bayes}
 
 This appendix explains \emph{why} the update formulas of
-Section~\ref{sec:update} are the right way to combine two estimates. You do
-not need it to build the filter. The idea underneath is \textbf{Bayes'
-rule}: to take new information into account, multiply what you believed
-before by how well each possibility explains the new information, then
-rescale so the probabilities add up to $1$. The Kalman update is Bayes' rule
-applied to bell curves.
+Section~\ref{sec:update} are the right way to combine two
+estimates. You do not need it to build or use a Kalman filter, but it
+gives you an understanding of what is happening.
+
+The idea underneath the update formula is \textbf{Bayes' rule}: to
+take new information into account, multiply what you believed before
+by how well each possibility explains the new information, then
+rescale so the probabilities add up to $1$. The Kalman update is
+Bayes' rule applied to bell curves.
 
 \subsection{Bayes' rule: multiply, then normalize}
 \label{app:discrete}
 
-Start with a version without bell curves. An FTC field is six tiles wide.
-Suppose we only want to know which column of tiles the robot is in. From
-odometry, our current belief is a list of probabilities, one per column,
-adding up to $1$. This is called the \textbf{prior}.
+Start with an example without bell curves. An FTC field is six tiles
+wide.  Suppose we only want to know which column of tiles the robot is
+in. From odometry, our current belief is a list of probabilities, one
+per column, adding up to $1$. This is called the \textbf{prior}.
 
-Then the camera reports ``column 5.'' The camera is not perfect: by
-testing it, we have found how often it reports ``column 5'' when the robot
-is really in each column. This list is called the \textbf{likelihood}. Its
-numbers do \emph{not} need to add up to $1$, since each one comes from a
-different situation.
+Then the camera reports ``column 5.'' The camera is not perfect.  From
+testing, we have found how often it reports ``column 5'' when the
+robot is really in each column. This list is called the
+\textbf{likelihood}.  Technically, the likelihood values do not need
+to sum to 1; they are just the relative weight of being in various
+states based on the sensor response.  In practice, our likelihood
+values will sum to 1.
+
 
 \begin{center}
 \begin{tabular}{lcccccc}
   \toprule
-  Column                                   & 1 & 2   & 3    & 4    & 5    & 6    \\
+  Column                                     & 1 & 2   & 3    & 4    & 5    & 6    \\
   \midrule
-  Prior (odometry)                         & 0 & 0.1 & 0.2  & 0.4  & 0.2  & 0.1  \\
-  Likelihood of ``column 5''              & 0 & 0   & 0.1  & 0.3  & 0.8  & 0.4  \\
-  Prior $\times$ likelihood                & 0 & 0   & 0.02 & 0.12 & 0.16 & 0.04 \\
-  Divided by $0.34$ (the \textbf{posterior}) & 0 & 0   & 0.06 & 0.35 & 0.47 & 0.12 \\
+  Prior (odometry)                           & 0 & 0.1 & 0.2  & 0.4  & 0.2  & 0.1  \\
+  Likelihood of ``column 5''                 & 0 & 0   & 0    & 0.2  & 0.6  & 0.2  \\
+  Prior $\times$ likelihood                  & 0 & 0   & 0    & 0.08 & 0.12 & 0.02 \\
+  Divided by $0.22$ (the \textbf{posterior}) & 0 & 0   & 0    & 0.36 & 0.55 & 0.09 \\
   \bottomrule
 \end{tabular}
 \end{center}
@@ -820,12 +823,12 @@ different situation.
         \emph{and} it explains the reading well. Column~4 was the favorite,
         but the camera rarely says ``5'' when the robot is in column~4, so
         it loses ground to column~5.
-  \item \textbf{Normalize.} The products add up to $0.34$, not $1$, so
-        they are not yet probabilities. Divide each one by their sum. The
+  \item \textbf{Normalize.} The products add up to $0.22$, not $1$, so
+        they are not yet probabilities. Divide each one by the sum. The
         result is the \textbf{posterior}: our new belief.
 \end{enumerate}
 Notice that the posterior is more concentrated than the prior (its largest
-entry is $0.47$ instead of $0.4$) and has shifted toward what the camera
+entry is $0.55$ instead of $0.4$) and has shifted toward what the camera
 said. This is the same behavior we saw in the Kalman update.
 
 In symbols, with $x$ the true position and $z$ the reading, Bayes' rule
@@ -865,7 +868,7 @@ deviation $\sigma_1$. The camera reads $z = \mu_2$, and its error is a bell
 curve with standard deviation $\sigma_2$. So the likelihood of that
 reading, if the robot is really at $x$, is
 \[
-  p(z \mid x) \propto \exp\!\Bigl(-\frac{(\mu_2-x)^2}{2\sigma_2^2}\Bigr).
+  p(\mu_2 \mid x) \propto \exp\!\Bigl(-\frac{(\mu_2-x)^2}{2\sigma_2^2}\Bigr).
 \]
 Since $(\mu_2 - x)^2 = (x - \mu_2)^2$, as a curve in $x$ this is a bell
 curve centered on the reading. That is why, in the main text, we could
@@ -974,7 +977,7 @@ algebra) shows that the area of the product is
          \exp\!\Bigl(-\frac{(\mu_2-\mu_1)^2}{2(\sigma_1^2+\sigma_2^2)}\Bigr),
 \]
 a bell curve in the \emph{difference} $\mu_2 - \mu_1$ between the reading and
-our guess, with variance $\sigma_1^2 + \sigma_2^2$. For our example this is
+our estimate, with variance $\sigma_1^2 + \sigma_2^2$. For our example this is
 $e^{-16/40}/\sqrt{40\pi} \approx 0.060$, the area in
 Figure~\ref{fig:bayes1d}. In 2D the exponent becomes
 \[
