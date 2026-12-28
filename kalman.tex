@@ -214,7 +214,7 @@ infinite.  To handle this case, use the code
 This also makes sure that $\theta$ is the angle of the
 long axis to the $x$ axis.
 
-Optional math: The numbers $\lambda_1$ and $\lambda_2$ are the
+Optional Math: The numbers $\lambda_1$ and $\lambda_2$ are the
 \textbf{eigenvalues} of $P$, and the directions of the axes are its
 \textbf{eigenvectors}.  In Python, the NumPy function
 \texttt{eigh} can be used to find them.  The area of the ellipse is
@@ -224,24 +224,24 @@ uncertain'' we are in our current position.
 
 \subsection{Getting a feel for it}
 
-Figure~\ref{fig:ellipses} shows four estimates. The dashed lines are the
-half-axes.
+Figure~\ref{fig:ellipses} shows the ellipses for four covariant matrices.
+The dashed lines are the rotated axes.
 \begin{description}
-  \item[Blue,] $P = \bigl(\begin{smallmatrix} 2 & 0 \\ 0 & 2
+  \item[Blue:] $P = \bigl(\begin{smallmatrix} 2 & 0 \\ 0 & 2
     \end{smallmatrix}\bigr)$: the same uncertainty in every direction gives a
     circle, of radius $\sqrt{2} \approx 1.41$.
-  \item[Orange,] $P = \bigl(\begin{smallmatrix} 4 & 0 \\ 0 & 1
+  \item[Orange:] $P = \bigl(\begin{smallmatrix} 4 & 0 \\ 0 & 1
     \end{smallmatrix}\bigr)$: $\sigma_x = 2$ and $\sigma_y = 1$, with no
     correlation. The ellipse lines up with the axes and is twice as wide as it
     is tall: we know $y$ much better than $x$.
-  \item[Green,] $P = \bigl(\begin{smallmatrix} 2 & 1 \\ 1 & 2
+  \item[Green:] $P = \bigl(\begin{smallmatrix} 2 & 1 \\ 1 & 2
     \end{smallmatrix}\bigr)$: the same $\sigma_x$ and $\sigma_y$ as blue,
     but now $\rho = 0.5$. By \eqref{eq:eigenvalues} the eigenvalues are $3$
     and $1$, and since $a = c$ and $b > 0$, the tilt is $45^\circ$. So the ellipse
     reaches $\sqrt{3} \approx 1.73$ along the diagonal and only $1$ across
     it. If the true position is to the right of our estimate, it is probably
     above it too.
-  \item[Red,] $P = \bigl(\begin{smallmatrix} 2 & -1 \\ -1 & 2
+  \item[Red:] $P = \bigl(\begin{smallmatrix} 2 & -1 \\ -1 & 2
     \end{smallmatrix}\bigr)$: $\rho = -0.5$ tilts the ellipse the other way.
 \end{description}
 Green and red have the same $\sigma_x$ and $\sigma_y$ as blue, but very
@@ -262,7 +262,7 @@ combine estimates.
 Less often than you might think. In one dimension the truth is within
 $1\sigma$ of the estimate $68\%$ of the time, but in two dimensions it is inside
 the 1$\sigma$ ellipse only $39\%$ of the time. The chance of being inside
-the $k\sigma$ ellipse is $1 - e^{-k^2/2}$:
+the $q\sigma$ ellipse is $1 - e^{-q^2/2}$:
 \begin{center}
   \begin{tabular}{lccc}
     \toprule
@@ -288,7 +288,7 @@ Appendix~\ref{app:bayes}.}  Suppose our current estimate of the robot's position
 $\mean_1$ with covariance $P_1$, and the camera now reports, from an
 AprilTag, that the robot is at $\mean_2$ with covariance $P_2$. We
 have two estimates of the robot's position. What is the best way to
-combine them into one, $(\mean_3, P_3)$?
+combine them into one better estimate, $(\mean_3, P_3)$?
 
 \subsection{One-dimensional version}
 
@@ -303,7 +303,7 @@ variance:
   \frac{1}{\sigma_3^2} = \frac{1}{\sigma_1^2} + \frac{1}{\sigma_2^2}.
   \label{eq:update1d}
 \end{equation}
-For our numbers,
+Using the example values from above,
 \[
   \mu_3 = \frac{4 \cdot 30 + 16 \cdot 34}{16 + 4} = 33.2,
   \qquad
@@ -348,8 +348,7 @@ These are \eqref{eq:gain1d} with $\sigma^2$ replaced by $P$ and division
 replaced by multiplying by an inverse. The information form of
 \eqref{eq:update1d} also carries over:
 \begin{equation}
-  P_3\inv = P_1\inv + P_2\inv, \qquad
-  P_3\inv \mean_3 = P_1\inv \mean_1 + P_2\inv \mean_2 .
+  P_3\inv = P_1\inv + P_2\inv.
   \label{eq:info}
 \end{equation}
 Both forms give the same answer. The Kalman filter uses the gain form
@@ -412,7 +411,7 @@ As the robot moves, odometry (encoders on the drive wheels or on dead
 wheels) reports how far the robot moved: $\vect{u} = (\Delta x, \Delta
 y)\T$.  Odometry is good but not perfect. Wheels slip and the robot
 gets bumped, so the actual move is $\vect{u} + \vect{w}$, where the
-small error $\vect{w}$ averages zero and has covariance $Q$. The new
+small error $\vect{w}$ averages zero and has covariance~$Q$. The new
 position is
 \begin{equation}
   \x' = \x + \vect{u} + \vect{w}.
@@ -431,10 +430,9 @@ much the wheels slip now. And the variances of independent errors add.
 In one dimension, if we were off by $\sigma_1$ and the move is off by
 $\sigma_2$, we are now off by
 \[
-  \sigma = \sqrt{\sigma_1^2 + \sigma_2^2},
+  \sigma = \sqrt{\sigma_1^2 + \sigma_2^2}.
 \]
-a bit like the Pythagorean theorem. In two dimensions the covariance
-matrices add the same way:
+In two dimensions the covariance matrices add the same way:
 \begin{equation}
   P' = P + Q .
   \label{eq:predict_cov}
